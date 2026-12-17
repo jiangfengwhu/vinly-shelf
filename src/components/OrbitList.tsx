@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { SubtitleCue } from '../types/books';
-import { clampCueIndex, computeOrbitPlacement, formatTimecode } from '../utils/playbackMath';
+import {
+  clampCueIndex,
+  computeOrbitPlacement,
+  cueKaraokeProgress,
+  formatTimecode,
+} from '../utils/playbackMath';
 
 interface OrbitListProps {
   items: SubtitleCue[];
   activeIndex: number;
+  currentTime: number;
   onSelectCue: (index: number) => void;
   accentColor: string;
   isDark: boolean;
@@ -20,6 +26,7 @@ interface OrbitListProps {
 export function OrbitList({
   items,
   activeIndex,
+  currentTime,
   onSelectCue,
   accentColor,
   isDark,
@@ -330,7 +337,24 @@ export function OrbitList({
                           : 'text-stone-500 group-hover:text-stone-800'
                     }`}
                   >
-                    {cue.text}
+                    {isActive
+                      ? // Karaoke progress fill: spoken characters turn accent
+                        // color in reading order, matching the canvas export.
+                        (() => {
+                          const chars = [...cue.text];
+                          const filled = cueKaraokeProgress(cue, currentTime) * chars.length;
+                          return chars.map((ch, ci) => (
+                            <span
+                              key={ci}
+                              style={
+                                ci < filled ? { color: accentColor } : undefined
+                              }
+                            >
+                              {ch}
+                            </span>
+                          ));
+                        })()
+                      : cue.text}
                   </p>
 
                   {/* Active cue metadata (clean unboxed typographic separators, zero pills) */}

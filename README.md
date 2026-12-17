@@ -33,3 +33,17 @@ Demo 陪衬书均为真实畅销书（真实书名/作者/封面，见 `src/data
 
 - `render-seg.mjs` / `render-pipe.mjs` / `render-all.sh`：离线逐帧渲染（puppeteer + ffmpeg）
 - `export-headless.mjs` / `render-frames.mjs` / `test-seek.mjs` / `bench-tmp.mjs`：导出与性能测试
+
+## BGM（导出混音）
+
+页面预览的 BGM 是 YouTube iframe（跨域，录不进导出），导出视频混入的是本地真实曲目文件 `public/audio/bgm-backed-vibes-clean.mp3`（循环播放、压在旁白下约 12dB、2 秒淡入、结尾淡出；文件缺失时回退合成垫乐）。**pull 后先跑一次 `node scripts/fetch-bgm.mjs` 把曲目下载到本地**（mp3 未进仓库）。字幕带卡拉OK变色进度（已念部分变强调色），预览与导出一致。
+
+- 曲目：「Backed Vibes (clean)」— Kevin MacLeod (incompetech.com)
+- 授权：Creative Commons Attribution 4.0（CC BY 4.0），可商用，**发布时必须署名**
+- 发布简介署名文案（直接粘贴）：
+
+  ```
+  BGM: "Backed Vibes (clean)" Kevin MacLeod (incompetech.com)
+  Licensed under Creative Commons: By Attribution 4.0 License
+  http://creativecommons.org/licenses/by/4.0/
+  ```

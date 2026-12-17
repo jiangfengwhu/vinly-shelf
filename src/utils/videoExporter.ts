@@ -1,10 +1,19 @@
 import type { SubtitleCue } from '../types/books';
-import { computeOrbitPlacement, formatTimecode } from './playbackMath';
+import { computeOrbitPlacement, cueKaraokeProgress, formatTimecode } from './playbackMath';
+
+/**
+ * Real BGM file mixed into exports. The page preview BGM is a cross-origin
+ * YouTube iframe that cannot be captured, so exports use this local track:
+ * "Backed Vibes (clean)" by Kevin MacLeod (incompetech.com), CC BY 4.0 —
+ * see README for the attribution line to put in the post description.
+ */
+export const EXPORT_BGM_URL = '/audio/bgm-backed-vibes-clean.mp3';
 
 export interface ExportFrameState {
   sceneMode: 'intro' | 'shelf' | 'loading' | 'listening';
   cues: SubtitleCue[];
   activeCueIndex: number;
+  currentTime: number;
   accentColor: string;
   isDark: boolean;
   isPlaying: boolean;
@@ -39,6 +48,7 @@ function drawOrbitListToCanvas(
   cues: SubtitleCue[],
   smoothIndex: number,
   activeCueIndex: number,
+  currentTime: number,
   needleLeanDeg: number,
   fadeAlpha: number,
   accentColor: string,
@@ -186,6 +196,40 @@ function drawOrbitListToCanvas(
     });
 
     if (isActive) {
+      // Karaoke progress fill: re-draw the spoken fraction of the active cue
+      // in the accent color, character by character in reading order across
+      // wrapped lines, with a fractional clip on the character being spoken.
+      const progress = cueKaraokeProgress(cue, currentTime);
+      if (progress > 0) {
+        const totalChars = lines.reduce((n, l) => n + [...l].length, 0);
+        let remaining = progress * totalChars;
+        ctx.fillStyle = accentColor;
+        lines.forEach((line, li) => {
+          if (remaining <= 0) return;
+          const chars = [...line];
+          const lineY = startY + li * lineHeight;
+          let cx = 44;
+          for (const ch of chars) {
+            if (remaining <= 0) break;
+            const w = ctx.measureText(ch).width;
+            if (remaining >= 1) {
+              ctx.fillText(ch, cx, lineY);
+            } else {
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(cx, lineY - 4, w * remaining, lineHeight + 8);
+              ctx.clip();
+              ctx.fillText(ch, cx, lineY);
+              ctx.restore();
+            }
+            cx += w;
+            remaining -= 1;
+          }
+        });
+      }
+    }
+
+    if (isActive) {
       const metaY = startY + blockH + 10;
       ctx.font = '500 16px "Plus Jakarta Sans", "Noto Sans SC", sans-serif';
       ctx.fillStyle = accentColor;
@@ -241,6 +285,8 @@ export class StudioVideoExporter {
   private audioDest: MediaStreamAudioDestinationNode | null = null;
   private audioBuffer: AudioBuffer | null = null;
   private audioSource: AudioBufferSourceNode | null = null;
+  private bgmBuffer: AudioBuffer | null = null;
+  private bgmSource: AudioBufferSourceNode | null = null;
   private bgmTimer: number | null = null;
   private bgmGain: GainNode | null = null;
   private narrationStarted = false;
@@ -302,6 +348,17 @@ export class StudioVideoExporter {
           this.audioBuffer = null;
         }
       }
+
+      // Real BGM file for the export mix; synth pad stays as fallback.
+      try {
+        const resp = await fetch(EXPORT_BGM_URL);
+        if (resp.ok) {
+          const arr = await resp.arrayBuffer();
+          this.bgmBuffer = await this.audioCtx.decodeAudioData(arr);
+        }
+      } catch {
+        this.bgmBuffer = null;
+      }
     }
 
     const exportFps = Math.max(1, Math.min(120, Math.round(fps) || 60));
@@ -345,8 +402,32 @@ export class StudioVideoExporter {
     this.isRecording = true;
     this.recorder.start(250);
 
-    this.startAmbientBgmBed();
+    if (this.bgmBuffer) {
+      this.startFileBgm();
+    } else {
+      this.startAmbientBgmBed();
+    }
     this.triggerNarrationAudio();
+  }
+
+  private startFileBgm(): void {
+    if (!this.audioCtx || !this.audioDest || !this.bgmBuffer) return;
+    const ctx = this.audioCtx;
+    const master = ctx.createGain();
+    // Track mean level is -14.8dBFS, narration mean -22.7dBFS; gain 0.10
+    // (-20dB) puts the BGM ~12dB under the narration — present, not competing.
+    // 2s fade-in under the welcome line; stop() fades it out via bgmGain.
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.1, ctx.currentTime + 2);
+    master.connect(this.audioDest);
+    this.bgmGain = master;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.bgmBuffer;
+    src.loop = true; // 228s track covers a 195s episode; loop is a safety net
+    src.connect(master);
+    src.start(0);
+    this.bgmSource = src;
   }
 
   private startAmbientBgmBed(): void {
@@ -440,6 +521,7 @@ export class StudioVideoExporter {
       state.cues,
       this.smoothCueIndex,
       state.activeCueIndex,
+      state.currentTime,
       this.needleLean,
       this.listeningFade,
       state.accentColor,
@@ -494,6 +576,13 @@ export class StudioVideoExporter {
       // ignore already stopped
     }
     this.audioSource = null;
+    try {
+      this.bgmSource?.stop();
+    } catch {
+      // ignore already stopped
+    }
+    this.bgmSource = null;
+    this.bgmBuffer = null;
     this.bgmGain = null;
     if (this.audioCtx) {
       void this.audioCtx.close();

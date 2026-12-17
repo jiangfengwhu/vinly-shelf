@@ -6,6 +6,7 @@ import {
   clampCueIndex,
   computeOrbitPlacement,
   computeTonearmAngle,
+  cueKaraokeProgress,
   findActiveCueIndex,
   formatTimecode,
   getChaptersFromCues,
@@ -93,4 +94,14 @@ test('pre-generated Rich Dad Poor Dad cues are strictly monotonic and valid', ()
   }
   assert.equal(clampCueIndex(-3, cues.length), 0);
   assert.equal(clampCueIndex(99, cues.length), cues.length - 1);
+});
+
+test('cueKaraokeProgress fills 0->1 across the cue window and clamps outside', () => {
+  const cue = courageData.cues[2]; // c1, starts after the breathing gap
+  assert.equal(cueKaraokeProgress(cue, cue.startTime - 1), 0);
+  assert.equal(cueKaraokeProgress(cue, cue.startTime), 0);
+  const mid = (cue.startTime + cue.endTime) / 2;
+  assert.ok(Math.abs(cueKaraokeProgress(cue, mid) - 0.5) < 1e-9);
+  assert.equal(cueKaraokeProgress(cue, cue.endTime), 1);
+  assert.equal(cueKaraokeProgress(cue, cue.endTime + 5), 1);
 });

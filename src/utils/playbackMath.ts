@@ -41,6 +41,17 @@ export function findActiveCueIndex(cues: readonly SubtitleCue[], currentTime: nu
 }
 
 /**
+ * Karaoke fill progress (0..1) for a cue at playback time t: the fraction of
+ * the cue's text that has been spoken, assuming an even speaking rate across
+ * the cue window. Clamped so gaps after the cue hold it fully filled.
+ */
+export function cueKaraokeProgress(cue: SubtitleCue, currentTime: number): number {
+  const span = cue.endTime - cue.startTime;
+  if (!Number.isFinite(currentTime) || span <= 0) return 0;
+  return Math.max(0, Math.min(1, (currentTime - cue.startTime) / span));
+}
+
+/**
  * Formats seconds into MM:SS tabular timecode.
  */
 export function formatTimecode(seconds: number): string {

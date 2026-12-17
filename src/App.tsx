@@ -50,6 +50,7 @@ export default function App() {
     sceneMode,
     cues: activeBook.cues,
     activeCueIndex: 0,
+    currentTime: 0,
     accentColor: activeBook.accentColor,
     isDark: true,
     isPlaying: false,
@@ -63,6 +64,7 @@ export default function App() {
     sceneMode,
     cues: activeBook.cues,
     activeCueIndex,
+    currentTime,
     accentColor: activeBook.accentColor,
     isDark,
     isPlaying,
@@ -477,6 +479,7 @@ export default function App() {
               <OrbitList
                 items={activeBook.cues}
                 activeIndex={activeCueIndex}
+                currentTime={currentTime}
                 onSelectCue={handleSelectCue}
                 accentColor={activeBook.accentColor}
                 isDark={isDark}
