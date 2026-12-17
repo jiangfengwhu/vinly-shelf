@@ -9,6 +9,49 @@ import { computeOrbitPlacement, cueKaraokeProgress, formatTimecode } from './pla
  */
 export const EXPORT_BGM_URL = '/audio/bgm-backed-vibes-clean.mp3';
 
+/**
+ * Default BGM linear gain for exported MP4/WebM mixes.
+ * Source BGM mean is -14.8 dBFS and Mandarin narration mean is -22.7 dBFS;
+ * 0.38 (-8.4 dB) places the BGM warmly around -23.2 dBFS — rich and clearly
+ * audible under narration without competing, protected by a soft limiter.
+ */
+export const EXPORT_BGM_GAIN = 0.38;
+
+export interface TurntableLoopSpec {
+  fps: number;
+  introFrames: number;
+  loopFrames: number;
+  loopOmegaRadPerSec: number;
+  totalFrames: number;
+}
+
+/**
+ * Computes exact deterministic frame counts and platter angular velocity
+ * so the spinning vinyl turntable loops seamlessly (exact 2*PI per loop cycle)
+ * after the opening camera push-in has fully settled.
+ */
+export function computeTurntableLoopSpec(
+  fps: number,
+  introSettleSec: number,
+  totalDurationSec: number
+): TurntableLoopSpec {
+  const safeFps = Math.max(1, Math.min(120, Math.round(fps) || 30));
+  const safeDuration = Math.max(0.5, Number.isFinite(totalDurationSec) ? totalDurationSec : 10);
+  const totalFrames = Math.max(1, Math.ceil(safeDuration * safeFps));
+  const introFrames = Math.min(totalFrames, Math.max(1, Math.round(introSettleSec * safeFps)));
+  // Natural platter speed is 2.6 rad/s (1 revolution = 2*PI / 2.6 ≈ 2.4166s).
+  // Rounding to integer frames (~72 frames at 30fps = 2.40s) gives a 0.0000 rad seam.
+  const loopFrames = Math.max(12, Math.round(((Math.PI * 2) / 2.6) * safeFps));
+  const loopOmegaRadPerSec = (Math.PI * 2) / (loopFrames / safeFps);
+  return {
+    fps: safeFps,
+    introFrames,
+    loopFrames,
+    loopOmegaRadPerSec,
+    totalFrames,
+  };
+}
+
 export interface ExportFrameState {
   sceneMode: 'intro' | 'shelf' | 'loading' | 'listening';
   cues: SubtitleCue[];
@@ -41,7 +84,7 @@ export function selectBestExportMimeType(): { mimeType: string; extension: strin
  * Draws the RareUI-inspired OrbitList circular tuning dial & Chinese subtitles
  * directly onto the right half of a 1920x1080 compositing canvas for crisp 1080p video export.
  */
-function drawOrbitListToCanvas(
+export function drawOrbitListToCanvas(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -272,31 +315,83 @@ function wrapCjkText(ctx: CanvasRenderingContext2D, text: string, maxWidth: numb
 }
 
 /**
+ * Stateful 1920x1080 OrbitList overlay stepper shared by both the live browser
+ * recorder and the fast deterministic offline export script.
+ */
+export class OrbitOverlayStepper {
+  private smoothCueIndex = 0;
+  private lastCueIndex = 0;
+  private needleLean = 0;
+  private listeningFade = 0;
+
+  reset(initialCueIndex = 0): void {
+    this.smoothCueIndex = initialCueIndex;
+    this.lastCueIndex = initialCueIndex;
+    this.needleLean = 0;
+    this.listeningFade = 0;
+  }
+
+  stepAndDraw(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: ExportFrameState,
+    dt: number
+  ): void {
+    const targetFade = state.sceneMode === 'listening' ? 1 : 0;
+    this.listeningFade += (targetFade - this.listeningFade) * Math.min(1, dt * 4.5);
+
+    if (state.activeCueIndex !== this.lastCueIndex) {
+      const delta = state.activeCueIndex - this.lastCueIndex;
+      this.lastCueIndex = state.activeCueIndex;
+      this.needleLean = (delta > 0 ? -1 : 1) * Math.min(16, 10 + Math.abs(delta) * 3);
+    }
+    this.smoothCueIndex += (state.activeCueIndex - this.smoothCueIndex) * Math.min(1, dt * 8);
+    this.needleLean += (0 - this.needleLean) * Math.min(1, dt * 9);
+
+    drawOrbitListToCanvas(
+      ctx,
+      width,
+      height,
+      state.cues,
+      this.smoothCueIndex,
+      state.activeCueIndex,
+      state.currentTime,
+      this.needleLean,
+      this.listeningFade,
+      state.accentColor,
+      state.isDark,
+      state.isPlaying
+    );
+  }
+}
+
+/**
  * Full 1080p (1920x1080) Video Exporter capturing the complete opening 3D animation,
- * right-side OrbitList subtitles, and synchronized Mandarin narration WAV audio track.
+ * right-side OrbitList subtitles, Mandarin narration, and in-repo BGM audio track.
  */
 export class StudioVideoExporter {
   private compositeCanvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private overlay = new OrbitOverlayStepper();
   private recorder: MediaRecorder | null = null;
   private videoTrack: MediaStreamTrack | null = null;
   private chunks: Blob[] = [];
   private audioCtx: AudioContext | null = null;
   private audioDest: MediaStreamAudioDestinationNode | null = null;
+  private masterMixBus: AudioNode | null = null;
+  private keepAliveOsc: OscillatorNode | null = null;
   private audioBuffer: AudioBuffer | null = null;
   private audioSource: AudioBufferSourceNode | null = null;
   private bgmBuffer: AudioBuffer | null = null;
   private bgmSource: AudioBufferSourceNode | null = null;
   private bgmTimer: number | null = null;
   private bgmGain: GainNode | null = null;
+  private preparedAudioUrl: string | null = null;
   private narrationStarted = false;
   private isRecording = false;
-  private smoothCueIndex = 1;
-  private lastCueIndex = 1;
-  private needleLean = 0;
-  private listeningFade = 0;
-  private extension = 'webm';
-  private filename = 'rich-dad-poor-dad-1080p';
+  private extension = 'mp4';
+  private filename = 'courage-to-be-disliked-1080p';
   private onComplete?: () => void;
 
   constructor() {
@@ -310,76 +405,119 @@ export class StudioVideoExporter {
     return this.isRecording;
   }
 
+  /**
+   * Fetches and decodes narration + BGM BEFORE resetting the opening 3D animation
+   * so frame 0 of the intro and t=0 of BGM/narration start in tight lockstep.
+   */
+  async prepareAudio(
+    audioUrl: string | undefined,
+    onWarning?: (msg: string) => void
+  ): Promise<void> {
+    if (this.audioCtx) {
+      try {
+        await this.audioCtx.close();
+      } catch {
+        // ignore
+      }
+      this.audioCtx = null;
+    }
+
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+
+    const ctx = new Ctor();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    this.audioCtx = ctx;
+    this.audioDest = ctx.createMediaStreamDestination();
+
+    // Soft brickwall compressor on the export mix bus so boosted BGM + narration never clip
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -6;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.15;
+    compressor.connect(this.audioDest);
+    this.masterMixBus = compressor;
+
+    // Ultra-quiet keeper signal guarantees Chromium's MP4 AAC muxer always receives
+    // continuous PCM frames from t=0 and never drops or stalls the audio track.
+    const keepOsc = ctx.createOscillator();
+    const keepGain = ctx.createGain();
+    keepOsc.frequency.value = 20;
+    keepGain.gain.value = 0.00001;
+    keepOsc.connect(keepGain);
+    keepGain.connect(this.audioDest);
+    keepOsc.start(ctx.currentTime);
+    this.keepAliveOsc = keepOsc;
+
+    this.audioBuffer = null;
+    this.bgmBuffer = null;
+    this.preparedAudioUrl = audioUrl ?? null;
+
+    if (audioUrl) {
+      try {
+        const resp = await fetch(audioUrl);
+        if (resp.ok) {
+          const arr = await resp.arrayBuffer();
+          this.audioBuffer = await ctx.decodeAudioData(arr);
+        }
+      } catch {
+        this.audioBuffer = null;
+      }
+    }
+
+    // Real BGM file for the export mix; synth pad stays as fallback.
+    try {
+      const resp = await fetch(EXPORT_BGM_URL);
+      const ctype = resp.headers.get('content-type') ?? '';
+      if (!resp.ok || ctype.includes('text/html')) {
+        throw new Error(`BGM fetch failed: HTTP ${resp.status} ${ctype}`);
+      }
+      const arr = await resp.arrayBuffer();
+      if (arr.byteLength < 100000) {
+        throw new Error(`BGM file too small: ${arr.byteLength} bytes`);
+      }
+      const byteLen = arr.byteLength;
+      this.bgmBuffer = await ctx.decodeAudioData(arr);
+      console.log('[export] BGM loaded:', EXPORT_BGM_URL, byteLen, 'bytes');
+    } catch (err) {
+      this.bgmBuffer = null;
+      console.error('[export] BGM NOT loaded, falling back to synth pad:', err);
+      onWarning?.(
+        'BGM 曲目未加载，导出将使用合成垫乐。请确认仓库内 src/assets/bgm/ 完整后重启 npm run dev'
+      );
+    }
+  }
+
   async start(
     audioUrl: string | undefined,
     slug: string,
     onComplete: () => void,
-    fps = 60,
+    fps = 30,
     onWarning?: (msg: string) => void
   ): Promise<void> {
     if (this.isRecording) return;
     this.chunks = [];
     this.narrationStarted = false;
-    this.smoothCueIndex = 1;
-    this.lastCueIndex = 1;
-    this.needleLean = 0;
-    this.listeningFade = 0;
+    this.overlay.reset(0);
     this.filename = `${slug}-1080p`;
     this.onComplete = onComplete;
 
-    // Prepare Web Audio destination so real TTS narration is muxed into the 1080p video file
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (Ctor) {
-      this.audioCtx = new Ctor();
-      if (this.audioCtx.state === 'suspended') {
-        await this.audioCtx.resume().catch(() => {});
-      }
-      this.audioDest = this.audioCtx.createMediaStreamDestination();
-
-      if (audioUrl) {
-        try {
-          const resp = await fetch(audioUrl);
-          if (resp.ok) {
-            const arr = await resp.arrayBuffer();
-            this.audioBuffer = await this.audioCtx.decodeAudioData(arr);
-          }
-        } catch {
-          this.audioBuffer = null;
-        }
-      }
-
-      // Real BGM file for the export mix; synth pad stays as fallback.
-      // Never fail silently: a missing file (SPA fallback returns HTML
-      // with HTTP 200) used to decode-fail into an inaudible pad.
-      try {
-        const resp = await fetch(EXPORT_BGM_URL);
-        const ctype = resp.headers.get('content-type') ?? '';
-        if (!resp.ok || ctype.includes('text/html')) {
-          throw new Error(`BGM fetch failed: HTTP ${resp.status} ${ctype}`);
-        }
-        const arr = await resp.arrayBuffer();
-        if (arr.byteLength < 100000) {
-          throw new Error(`BGM file too small: ${arr.byteLength} bytes`);
-        }
-        const byteLen = arr.byteLength;
-        this.bgmBuffer = await this.audioCtx.decodeAudioData(arr);
-        console.log('[export] BGM loaded:', EXPORT_BGM_URL, byteLen, 'bytes');
-      } catch (err) {
-        this.bgmBuffer = null;
-        console.error('[export] BGM NOT loaded, falling back to synth pad:', err);
-        onWarning?.(
-          'BGM 曲目未加载，导出将只有合成垫乐。曲目已随仓库提供（src/assets/bgm/），请确认 git pull 完整后重启 npm run dev'
-        );
-      }
+    if (!this.audioCtx || this.preparedAudioUrl !== (audioUrl ?? null)) {
+      await this.prepareAudio(audioUrl, onWarning);
+    }
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      await this.audioCtx.resume().catch(() => {});
     }
 
-    const exportFps = Math.max(1, Math.min(120, Math.round(fps) || 60));
+    const exportFps = Math.max(1, Math.min(120, Math.round(fps) || 30));
     // Manual frame capture: captureStream(0) + requestFrame() per pushed frame
-    // so every composited frame is recorded at its real timestamp (60fps on a
-    // 60Hz render loop), instead of the browser sampling the canvas at its
-    // own cadence and dropping frames under load.
+    // so every composited frame is recorded cleanly at its exact timestamp.
     const videoStream = this.compositeCanvas.captureStream(0);
     this.videoTrack = videoStream.getVideoTracks()[0] ?? null;
     const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
@@ -392,8 +530,7 @@ export class StudioVideoExporter {
     this.extension = extension;
 
     const options: MediaRecorderOptions = {
-      // ~8 Mbps at 30fps, scaled up for 60fps so per-frame quality holds.
-      videoBitsPerSecond: exportFps > 30 ? 14_000_000 : 8_000_000,
+      videoBitsPerSecond: exportFps > 30 ? 12_000_000 : 7_500_000,
       audioBitsPerSecond: 192_000,
     };
     if (mimeType) {
@@ -413,53 +550,49 @@ export class StudioVideoExporter {
       this.onComplete?.();
     };
 
+    // Start BGM + narration BEFORE recorder.start() so Chromium's MP4 AAC muxer
+    // sees active mixed audio immediately on chunk 0.
     this.isRecording = true;
-    this.recorder.start(250);
-
     if (this.bgmBuffer) {
       this.startFileBgm();
     } else {
       this.startAmbientBgmBed();
     }
     this.triggerNarrationAudio();
+
+    this.recorder.start(250);
   }
 
   private startFileBgm(): void {
-    if (!this.audioCtx || !this.audioDest || !this.bgmBuffer) return;
+    if (!this.audioCtx || !this.masterMixBus || !this.bgmBuffer) return;
     const ctx = this.audioCtx;
+    const now = ctx.currentTime;
     const master = ctx.createGain();
-    // Track mean level is -14.8dBFS, narration mean -22.7dBFS; gain 0.10
-    // (-20dB) puts the BGM ~12dB under the narration — present, not competing.
-    // 2s fade-in under the welcome line; stop() fades it out via bgmGain.
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(0.16, ctx.currentTime + 2);
-    master.connect(this.audioDest);
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(EXPORT_BGM_GAIN, now + 1.8);
+    master.connect(this.masterMixBus);
     this.bgmGain = master;
 
     const src = ctx.createBufferSource();
     src.buffer = this.bgmBuffer;
-    src.loop = true; // 228s track covers a 195s episode; loop is a safety net
+    src.loop = true;
     src.connect(master);
-    src.start(0);
+    src.start(now);
     this.bgmSource = src;
   }
 
   private startAmbientBgmBed(): void {
-    if (!this.audioCtx || !this.audioDest) return;
+    if (!this.audioCtx || !this.masterMixBus) return;
     const ctx = this.audioCtx;
+    const now = ctx.currentTime;
     const master = ctx.createGain();
-    // Page BGM is a cross-origin YouTube iframe and cannot be captured into
-    // the export track, so this synth pad is the exported BGM. It used to sit
-    // at gain 0.085 (peak ~-36dBFS, inaudible under narration); 0.65 puts the
-    // pad roughly 18dB under narration peaks — audible, never competing.
-    // Fade in over 2s so it does not start abruptly under the welcome line.
-    master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(0.65, ctx.currentTime + 2);
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(0.9, now + 1.8);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 1600;
     master.connect(lp);
-    lp.connect(this.audioDest);
+    lp.connect(this.masterMixBus);
     this.bgmGain = master;
 
     const chords = [
@@ -471,7 +604,7 @@ export class StudioVideoExporter {
     let step = 0;
     const playChord = () => {
       if (!this.isRecording || !this.audioCtx || !this.bgmGain) return;
-      const now = this.audioCtx.currentTime;
+      const t = this.audioCtx.currentTime;
       const notes = chords[step % chords.length];
       step += 1;
       notes.forEach((freq, idx) => {
@@ -479,16 +612,13 @@ export class StudioVideoExporter {
         const g = this.audioCtx!.createGain();
         osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
         osc.frequency.value = freq;
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.3 / notes.length, now + 0.45);
-        // Sustain at 0.012 instead of decaying to silence, so the bed stays
-        // present between chord changes (simulated RMS ~-33dBFS vs narration
-        // RMS ~-23dBFS).
-        g.gain.exponentialRampToValueAtTime(0.012, now + 4.3);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.32 / notes.length, t + 0.45);
+        g.gain.exponentialRampToValueAtTime(0.014, t + 4.3);
         osc.connect(g);
         g.connect(this.bgmGain!);
-        osc.start(now);
-        osc.stop(now + 4.4);
+        osc.start(t);
+        osc.stop(t + 4.4);
       });
     };
     playChord();
@@ -496,14 +626,14 @@ export class StudioVideoExporter {
   }
 
   triggerNarrationAudio(): void {
-    if (!this.isRecording || this.narrationStarted || !this.audioCtx || !this.audioBuffer || !this.audioDest) {
+    if (!this.isRecording || this.narrationStarted || !this.audioCtx || !this.audioBuffer || !this.masterMixBus) {
       return;
     }
     this.narrationStarted = true;
     const src = this.audioCtx.createBufferSource();
     src.buffer = this.audioBuffer;
-    src.connect(this.audioDest);
-    src.start(0);
+    src.connect(this.masterMixBus);
+    src.start(this.audioCtx.currentTime);
     this.audioSource = src;
   }
 
@@ -515,33 +645,7 @@ export class StudioVideoExporter {
 
     const ctx = this.ctx;
     ctx.drawImage(webglCanvas, 0, 0, 1920, 1080);
-
-    // Smoothly fade OrbitList subtitles in once camera arrives at listening stage
-    const targetFade = state.sceneMode === 'listening' ? 1 : 0;
-    this.listeningFade += (targetFade - this.listeningFade) * Math.min(1, dt * 4.5);
-
-    if (state.activeCueIndex !== this.lastCueIndex) {
-      const delta = state.activeCueIndex - this.lastCueIndex;
-      this.lastCueIndex = state.activeCueIndex;
-      this.needleLean = (delta > 0 ? -1 : 1) * Math.min(16, 10 + Math.abs(delta) * 3);
-    }
-    this.smoothCueIndex += (state.activeCueIndex - this.smoothCueIndex) * Math.min(1, dt * 8);
-    this.needleLean += (0 - this.needleLean) * Math.min(1, dt * 9);
-
-    drawOrbitListToCanvas(
-      ctx,
-      1920,
-      1080,
-      state.cues,
-      this.smoothCueIndex,
-      state.activeCueIndex,
-      state.currentTime,
-      this.needleLean,
-      this.listeningFade,
-      state.accentColor,
-      state.isDark,
-      state.isPlaying
-    );
+    this.overlay.stepAndDraw(ctx, 1920, 1080, state, dt);
 
     const track = this.videoTrack as
       | (MediaStreamTrack & { requestFrame?: () => void })
@@ -596,8 +700,16 @@ export class StudioVideoExporter {
       // ignore already stopped
     }
     this.bgmSource = null;
+    try {
+      this.keepAliveOsc?.stop();
+    } catch {
+      // ignore already stopped
+    }
+    this.keepAliveOsc = null;
     this.bgmBuffer = null;
     this.bgmGain = null;
+    this.masterMixBus = null;
+    this.preparedAudioUrl = null;
     if (this.audioCtx) {
       void this.audioCtx.close();
       this.audioCtx = null;

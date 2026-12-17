@@ -43,6 +43,20 @@ export default defineConfig(() => {
             }
           });
         },
+        configurePreviewServer(server) {
+          let cached: Buffer | null = null;
+          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', (_req, res, next) => {
+            try {
+              if (!cached) cached = decodeBgmParts();
+              res.setHeader('Content-Type', 'audio/mpeg');
+              res.setHeader('Content-Length', String(cached.length));
+              res.end(cached);
+            } catch (err) {
+              console.error('[bgm] in-repo preview decode failed:', err);
+              next();
+            }
+          });
+        },
         closeBundle(error?: Error): void {
           if (error) return;
           const distAudio = path.resolve(__dirname, 'dist/audio');

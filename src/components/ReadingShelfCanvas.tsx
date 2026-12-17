@@ -192,11 +192,14 @@ export function ReadingShelfCanvas({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
-    const isOfflineRender = new URLSearchParams(window.location.search).get('offline') === '1';
+    const urlParams = new URLSearchParams(window.location.search);
+    const isFastExport = urlParams.get('fastExport') === '1';
+    const isOfflineRender = urlParams.get('offline') === '1' || isFastExport;
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
       alpha: false,
+      preserveDrawingBuffer: isFastExport,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -302,6 +305,17 @@ export function ReadingShelfCanvas({
     const spacing = 0.0415;
     const shelfBottomTopY = 0.0625;
     let companionCounter = 0;
+    let coversSettledCount = 0;
+    let resolveCoversReady: (() => void) | null = null;
+    const coversReadyPromise = new Promise<void>((resolve) => {
+      resolveCoversReady = resolve;
+    });
+    const markCoverSettled = () => {
+      coversSettledCount += 1;
+      if (coversSettledCount >= totalSlots) {
+        resolveCoversReady?.();
+      }
+    };
 
     for (let i = 0; i < totalSlots; i++) {
       const featuredIdx = FEATURED_SLOT_INDICES.indexOf(i);
@@ -438,6 +452,10 @@ export function ReadingShelfCanvas({
         disposableTextures.push(labelDiscTex);
         discTopMat.map = labelDiscTex;
         discTopMat.needsUpdate = true;
+        markCoverSettled();
+      };
+      img.onerror = () => {
+        markCoverSettled();
       };
       img.src = coverUrl;
     }
@@ -458,9 +476,14 @@ export function ReadingShelfCanvas({
     let introStartPos: [number, number, number] = [0, 0, 0];
     let introFinishedDispatched = false;
 
-    const featuredSlot =
-      vinylSlots.find((s) => s.book?.id === propsRef.current.activeBook.id) ??
-      vinylSlots[FEATURED_SLOT_INDICES[0]];
+    const getFeaturedSlot = (bookId?: string): VinylSlot => {
+      const targetId = bookId ?? propsRef.current.activeBook.id;
+      return (
+        vinylSlots.find((s) => s.book?.id === targetId) ??
+        vinylSlots[FEATURED_SLOT_INDICES[0]]
+      );
+    };
+    let featuredSlot = getFeaturedSlot();
 
     function detachDiscToScene(slot: VinylSlot) {
       slot.discGroup.visible = true;
@@ -555,6 +578,7 @@ export function ReadingShelfCanvas({
         overDropZone = false;
       },
       restartIntro() {
+        featuredSlot = getFeaturedSlot();
         // Cleanly reset all sleeves, vinyls, and camera to overview t=0 for complete 1080p export
         vinylSlots.forEach((slot) => {
           slot.mode = 'sleeve';
@@ -822,13 +846,30 @@ export function ReadingShelfCanvas({
       frameId = window.setTimeout(poll, 5);
     }
 
-    function tick() {
+    interface DeterministicStepOpts {
+      sceneMode?: SceneMode;
+      isPlaying?: boolean;
+      progress?: number;
+      platterOmega?: number;
+      force1080p?: boolean;
+      skipRender?: boolean;
+    }
+
+    function stepAndRender(fixedDt?: number, opts?: DeterministicStepOpts) {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
+      const dt =
+        typeof fixedDt === 'number' && Number.isFinite(fixedDt)
+          ? Math.max(0.0001, fixedDt)
+          : Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const cur = propsRef.current;
+      const effSceneMode = opts?.sceneMode ?? cur.sceneMode;
+      const effIsPlaying = opts?.isPlaying ?? cur.isPlaying;
+      const effProgress = opts?.progress ?? cur.progress;
+      const effExporting = opts?.force1080p ?? cur.isExporting1080p;
+      const omega = opts?.platterOmega ?? 2.6 * cur.playbackRate;
       const isDarkRoom = cur.lampMode === 'dark';
 
       // 1. Damp studio atmosphere & Akari warm lantern glow
@@ -864,25 +905,25 @@ export function ReadingShelfCanvas({
       // 2. Drive cinematic opening choreography:
       // overview -> hover -> FULL pull-out in front of shelf -> vinyl slides out & arcs onto turntable -> camera push-in
       let introStep: IntroStep = 'listening';
-      let wantsCameraPushIn = cur.sceneMode === 'listening' || cur.sceneMode === 'loading';
+      let wantsCameraPushIn = effSceneMode === 'listening' || effSceneMode === 'loading';
 
-      if (cur.sceneMode === 'intro' && featuredSlot) {
+      if (effSceneMode === 'intro' && featuredSlot) {
         introElapsed += dt;
         introStep = evaluateIntroStep(introElapsed);
         if (introStep !== lastIntroStep) {
           lastIntroStep = introStep;
-          setIntroStepState(introStep);
+          if (!isFastExport) {
+            setIntroStepState(introStep);
+          }
         }
 
         if (introStep === 'hover-sweep') {
           hoveredSlot = introElapsed < 1.05 ? vinylSlots[FEATURED_SLOT_INDICES[1]] : featuredSlot;
         } else if (introStep === 'select-pull') {
-          // Pull the entire sleeve cleanly out in front of the shelf, angle toward viewer, and peek the vinyl LP out!
           hoveredSlot = featuredSlot;
           selectedSlot = featuredSlot;
         } else if (introStep === 'drag-to-turntable') {
           hoveredSlot = null;
-          // Once vinyl separates from sleeve, gently retract empty sleeve back into its slot!
           const arcT = computeDragArcProgress(introElapsed);
           selectedSlot = arcT < 0.22 ? featuredSlot : null;
 
@@ -908,15 +949,17 @@ export function ReadingShelfCanvas({
           wantsCameraPushIn = true;
           if (introStep === 'listening' && !introFinishedDispatched) {
             introFinishedDispatched = true;
-            cur.onIntroFinished();
+            if (!isFastExport) {
+              cur.onIntroFinished();
+            }
           }
         }
       }
 
       // 3. Collision-Free Sleeve Kinematics (ZERO neighbor interpenetration!)
       for (const slot of vinylSlots) {
-        const isHovered = hoveredSlot === slot && cur.sceneMode !== 'listening';
-        const isSelected = selectedSlot === slot && cur.sceneMode !== 'listening';
+        const isHovered = hoveredSlot === slot && effSceneMode !== 'listening';
+        const isSelected = selectedSlot === slot && effSceneMode !== 'listening';
 
         let targetZ = slot.baseZ;
         let targetY = slot.baseY;
@@ -924,28 +967,23 @@ export function ReadingShelfCanvas({
         let targetPeek = 0;
 
         if (isSelected) {
-          // Slide COMPLETELY OUT in front of shelf (z=0.44) before rotating toward viewer!
           targetZ = SLEEVE_PULLOUT_Z;
           targetY = slot.baseY + 0.055;
           targetYawWhenClear = -0.54;
-          // Slide inner glossy LP halfway out the back/right pocket once sleeve has cleared the shelf
           targetPeek = slot.mode === 'sleeve' && slot.sleeveZ > 0.34 ? -0.115 : 0;
         } else if (isHovered) {
-          // Straight forward slide ONLY while inside shelf (ZERO rotation -> zero clipping!)
           targetZ = slot.baseZ + 0.075;
           targetY = slot.baseY + 0.008;
           targetYawWhenClear = 0;
           targetPeek = 0;
         }
 
-        // When returning from selected state, wait until rotation straightens near 0 before sliding back into shelf!
         const waitingToStraighten = !isSelected && Math.abs(slot.sleeveRotY) > 0.08;
         const effectiveTargetZ = waitingToStraighten ? Math.max(targetZ, 0.34) : targetZ;
 
         slot.sleeveZ = THREE.MathUtils.damp(slot.sleeveZ, effectiveTargetZ, 8.5, dt);
         slot.sleeveY = THREE.MathUtils.damp(slot.sleeveY, targetY, 8.5, dt);
 
-        // Mathematically guarantees sleeveRotY === 0 whenever sleeve is inside shelf!
         const safeTargetRot = computeSafeSleeveRotation(slot.sleeveZ, targetYawWhenClear);
         slot.sleeveRotY = THREE.MathUtils.damp(slot.sleeveRotY, safeTargetRot, 9.5, dt);
         slot.discPeek = THREE.MathUtils.damp(slot.discPeek, targetPeek, 8, dt);
@@ -957,7 +995,7 @@ export function ReadingShelfCanvas({
           slot.discGroup.visible = Math.abs(slot.discPeek) > 0.012;
           slot.discGroup.position.set(0, 0, slot.discPeek);
           slot.discGroup.rotation.set(0, 0, Math.PI / 2);
-        } else if (slot.mode === 'dragging' && cur.sceneMode !== 'intro') {
+        } else if (slot.mode === 'dragging' && effSceneMode !== 'intro') {
           _quatA.setFromEuler(_euler.set(0, 0, 0));
           slot.discGroup.quaternion.slerp(_quatA, 1 - Math.exp(-10 * dt));
         } else if (slot.mode === 'flying') {
@@ -975,11 +1013,11 @@ export function ReadingShelfCanvas({
           slot.discGroup.position.set(...PLATTER_WORLD_POS);
           slot.discGroup.rotation.set(0, 0, 0);
           const spinning =
-            (cur.sceneMode === 'listening' && cur.isPlaying) ||
-            (cur.sceneMode === 'intro' && introStep === 'camera-push-in') ||
-            cur.sceneMode === 'loading';
+            (effSceneMode === 'listening' && effIsPlaying) ||
+            (effSceneMode === 'intro' && introStep === 'camera-push-in') ||
+            effSceneMode === 'loading';
           if (spinning) {
-            slot.discSpinMesh.rotation.y -= dt * 2.6 * cur.playbackRate;
+            slot.discSpinMesh.rotation.y -= dt * omega;
           }
         } else if (slot.mode === 'returning') {
           slot.sleeveGroup.getWorldPosition(_worldPos);
@@ -995,17 +1033,17 @@ export function ReadingShelfCanvas({
 
       // 4. Animate Turntable platter spin, tonearm tracking, drop ring, and amber LED
       const platterSpinning =
-        (cur.sceneMode === 'listening' && cur.isPlaying) ||
-        (cur.sceneMode === 'intro' && introStep === 'camera-push-in') ||
-        cur.sceneMode === 'loading';
+        (effSceneMode === 'listening' && effIsPlaying) ||
+        (effSceneMode === 'intro' && introStep === 'camera-push-in') ||
+        effSceneMode === 'loading';
 
       if (platterSpinning) {
-        turntableRig.platter.rotation.y -= dt * 2.6 * cur.playbackRate;
+        turntableRig.platter.rotation.y -= dt * omega;
       }
 
       const targetArmYaw = platterSpinning
-        ? 0.38 + Math.max(0, Math.min(1, cur.progress)) * 0.24
-        : cur.sceneMode === 'listening'
+        ? 0.38 + Math.max(0, Math.min(1, effProgress)) * 0.24
+        : effSceneMode === 'listening'
           ? 0.12
           : 0.0;
       tonearmYaw = THREE.MathUtils.damp(tonearmYaw, targetArmYaw, 6, dt);
@@ -1027,7 +1065,7 @@ export function ReadingShelfCanvas({
       );
 
       // 5. Smooth 3D Camera Dolly / Push-In
-      const activeAspect = cur.isExporting1080p
+      const activeAspect = effExporting
         ? 16 / 9
         : (mountRef.current?.clientWidth || window.innerWidth) /
           Math.max(1, mountRef.current?.clientHeight || window.innerHeight);
@@ -1053,13 +1091,21 @@ export function ReadingShelfCanvas({
       }
       camera.lookAt(_camLookCurrent);
 
-      renderer.render(scene, camera);
+      if (!opts?.skipRender) {
+        renderer.render(scene, camera);
+      }
 
       // Push freshly rendered WebGL frame synchronously into 1080p video exporter if recording
-      cur.onFrameRendered?.(renderer.domElement, dt);
+      if (!isFastExport) {
+        cur.onFrameRendered?.(renderer.domElement, dt);
+      }
+    }
 
+    function tick() {
+      if (disposed) return;
+      stepAndRender();
       if (isOfflineRender) {
-        // Offline frame capture: no self-scheduling; host calls __tickOnce per frame.
+        // Offline frame capture: no self-scheduling; host calls __tickOnce or __shelfExportCtrl.stepFrame.
       } else if (isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -1068,8 +1114,69 @@ export function ReadingShelfCanvas({
     }
 
     if (isOfflineRender) {
-      (window as unknown as { __tickOnce?: () => void }).__tickOnce = () => tick();
-      tick();
+      const win = window as unknown as {
+        __tickOnce?: () => void;
+        __shelfExportCtrl?: {
+          isSoftwareGl: boolean;
+          waitCovers: () => Promise<void>;
+          reset1080p: (bookId?: string, renderScale?: number) => void;
+          stepFrame: (dt: number, opts?: DeterministicStepOpts) => HTMLCanvasElement;
+          getCanvas: () => HTMLCanvasElement;
+        };
+      };
+      win.__tickOnce = () => tick();
+      win.__shelfExportCtrl = {
+        isSoftwareGl,
+        waitCovers: () => coversReadyPromise,
+        reset1080p: (bookId?: string, renderScale = 1) => {
+          const safeScale = Math.max(0.5, Math.min(1, Number.isFinite(renderScale) ? renderScale : 1));
+          const rw = Math.round(1920 * safeScale);
+          const rh = Math.round(1080 * safeScale);
+          renderer.setPixelRatio(1);
+          renderer.setSize(rw, rh, false);
+          camera.aspect = 16 / 9;
+          camera.updateProjectionMatrix();
+
+          featuredSlot = getFeaturedSlot(bookId);
+          vinylSlots.forEach((slot) => {
+            slot.mode = 'sleeve';
+            attachDiscToSleeve(slot);
+            slot.sleeveZ = slot.baseZ;
+            slot.sleeveY = slot.baseY;
+            slot.sleeveRotY = 0;
+            slot.discPeek = 0;
+            slot.sleeveGroup.position.set(slot.baseX, slot.baseY, slot.baseZ);
+            slot.sleeveGroup.rotation.y = 0;
+          });
+          activePlatterSlot = null;
+          hoveredSlot = null;
+          selectedSlot = null;
+          draggingSlot = null;
+          overDropZone = false;
+          introElapsed = 0;
+          lastIntroStep = 'overview';
+          introArcInitialized = false;
+          introFinishedDispatched = false;
+          tonearmYaw = 0;
+          turntableRig.tonearmPivot.rotation.y = 0;
+          const pose = computeShelfCameraPose(16 / 9);
+          camera.position.set(...pose.pos);
+          _camLookCurrent.set(...pose.target);
+          camera.fov = pose.fov;
+          camera.aspect = 16 / 9;
+          camera.updateProjectionMatrix();
+          camera.lookAt(_camLookCurrent);
+          renderer.render(scene, camera);
+        },
+        stepFrame: (dt: number, opts?: DeterministicStepOpts) => {
+          stepAndRender(dt, { ...opts, force1080p: true });
+          return renderer.domElement;
+        },
+        getCanvas: () => renderer.domElement,
+      };
+      if (!isFastExport) {
+        tick();
+      }
     } else if (isSoftwareGl) {
       frameId = window.setTimeout(tick, 16);
     } else {

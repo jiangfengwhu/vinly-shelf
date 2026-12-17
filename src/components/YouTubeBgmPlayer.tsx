@@ -152,7 +152,7 @@ export function YouTubeBgmPlayer({
             onReady: (ev) => {
               ytReadyRef.current = true;
               const cur = stateRef.current;
-              const ytVol = Math.round(Math.max(0, Math.min(1, cur.volume)) * 42);
+              const ytVol = Math.round(Math.max(0, Math.min(1, cur.volume)) * 78);
               ev.target.setVolume(ytVol);
               if (cur.isPlaying && cur.bgmEnabled && cur.track.youtubeId) {
                 ev.target.unMute();
@@ -175,7 +175,7 @@ export function YouTubeBgmPlayer({
 
       if (ytReadyRef.current) {
         try {
-          const ytVol = Math.round(Math.max(0, Math.min(1, volume)) * 42);
+          const ytVol = Math.round(Math.max(0, Math.min(1, volume)) * 78);
           playerRef.current.setVolume(ytVol);
           if (loadedVideoIdRef.current !== track.youtubeId) {
             loadedVideoIdRef.current = track.youtubeId;

@@ -1,11 +1,21 @@
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
-const FPS = Number(process.env.FPS||60), MAXF = Number(process.env.MAXF||600);
-const ff = spawn('ffmpeg', ['-y','-v','error','-f','image2pipe','-framerate',String(FPS),'-i','-',
-  '-i','public/audio/courage-to-be-disliked.mp3',
-  '-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p',
-  '-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',process.env.OUT||'out/courage-ep04-60fps.mp4'],
-  {cwd:'/data/workspace/vinly-shelf'});
+const FPS = Number(process.env.FPS || 30), MAXF = Number(process.env.MAXF || 600);
+const BGM_VOL = Number(process.env.BGM_VOL || 0.38);
+const durSec = (MAXF / FPS).toFixed(2);
+const fadeOutStart = Math.max(0.5, MAXF / FPS - 1.5).toFixed(2);
+const ff = spawn('ffmpeg', [
+  '-y','-v','error','-f','image2pipe','-framerate',String(FPS),'-i','-',
+  '-i','public/audio/courage-to-be-disliked-v2.mp3',
+  '-stream_loop','-1','-i','public/audio/bgm-backed-vibes-clean.mp3',
+  '-filter_complex',
+  `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1.0[narr];` +
+  `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${BGM_VOL},afade=t=in:st=0:d=1.8,afade=t=out:st=${fadeOutStart}:d=1.5[bgm];` +
+  `[narr][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`,
+  '-map','0:v:0','-map','[aout]',
+  '-c:v','libx264','-preset','veryfast','-crf','19','-pix_fmt','yuv420p','-r',String(FPS),
+  '-c:a','aac','-b:a','192k','-t',durSec,'-movflags','+faststart',process.env.OUT||'exports/courage-ep04-30fps.mp4'],
+  {cwd:process.cwd()});
 ff.stderr.on('data',d=>process.stderr.write(d));
 const browser = await puppeteer.launch({
   executablePath: '/usr/bin/chromium', headless: 'new',

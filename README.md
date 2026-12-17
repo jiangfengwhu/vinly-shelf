@@ -29,10 +29,24 @@ npm run dev        # http://localhost:3000
 Demo 陪衬书均为真实畅销书（真实书名/作者/封面，见 `src/data/books.ts` 的 `COMPANION_BOOK_COVERS`）：原子习惯、金钱心理学、从0到1、人类简史、深度工作、设计心理学、鞋狗、沉思录、创造力、乔布斯传、作为艺术的设计、牧羊少年奇幻之旅，以及穷爸爸与富爸爸、原则、思考快与慢。
 封面统一在 `public/covers/`，正方形 600×600 裁切保留主体。
 
-## 渲染脚本
+## 快速导出 1080p 30fps（推荐 · 低配电脑友好）
 
-- `render-seg.mjs` / `render-pipe.mjs` / `render-all.sh`：离线逐帧渲染（puppeteer + ffmpeg）
-- `export-headless.mjs` / `render-frames.mjs` / `test-seek.mjs` / `bench-tmp.mjs`：导出与性能测试
+```bash
+npm run export:1080p
+```
+
+- 一条命令自动完成构建、渲染、混音（旁白 + BGM），输出到 `exports/courage-to-be-disliked-1080p-30fps.mp4`
+- **为什么极快**：开场推镜（前 8.2 秒）完整渲染 3D 画面，随后只渲染 1 圈（72 帧）无缝循环的 3D 旋转黑胶，后续 5000+ 帧直接以 2D Canvas 实时叠加卡拉 OK 字幕并流式喂给 `ffmpeg`（自动启用 macOS VideoToolbox / NVENC / QSV 硬件编码），低配电脑也能提速 10–20 倍且锁定 1080p 30fps 不掉帧
+- 常用参数：
+  - 切书目：`npm run export:1080p -- --book=rich-dad-poor-dad`
+  - 调 BGM 音量（默认 `0.38`）：`npm run export:1080p -- --bgm=0.45`
+  - 自定义输出路径：`npm run export:1080p -- --out=exports/ep04.mp4`
+  - 快速预览前 12 秒：`npm run export:1080p -- --duration=12`
+
+## 其他渲染脚本
+
+- `scripts/export-fast-1080p.mjs`：上述一键极速 1080p 30fps 导出脚本（带完整 BGM + 旁白混音）
+- `render-seg.mjs` / `render-pipe.mjs` / `render-all.sh`：旧版逐帧脚本（`render-pipe.mjs` 已补齐 BGM 混音）
 
 ## BGM（导出混音）
 

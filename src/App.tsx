@@ -11,12 +11,31 @@ import type { BookRecord, LampMode } from './types/books';
 import { INTRO_TOTAL_DURATION_SEC } from './scene/cameraChoreography';
 import { clampCueIndex, findActiveCueIndex } from './utils/playbackMath';
 import { analogAudio } from './utils/analogAudio';
-import { StudioVideoExporter } from './utils/videoExporter';
+import {
+  OrbitOverlayStepper,
+  StudioVideoExporter,
+  computeTurntableLoopSpec,
+} from './utils/videoExporter';
 import { ReadingShelfCanvas, type SceneMode } from './components/ReadingShelfCanvas';
 import { OrbitList } from './components/OrbitList';
 import { YouTubeBgmPlayer } from './components/YouTubeBgmPlayer';
 
 const BODY_CONTENT_START_SEC = INTRO_TOTAL_DURATION_SEC + 0.02;
+
+function isFastExportMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('fastExport') === '1';
+}
+
+function getInitialBook(): BookRecord {
+  if (typeof window === 'undefined') return BOOK_RECORDS[0];
+  const bookId = new URLSearchParams(window.location.search).get('book');
+  if (bookId) {
+    const found = BOOK_RECORDS.find((b) => b.id === bookId);
+    if (found) return found;
+  }
+  return BOOK_RECORDS[0];
+}
 
 function getInitialSceneMode(): SceneMode {
   if (typeof window === 'undefined') return 'intro';
@@ -29,14 +48,15 @@ function getInitialSceneMode(): SceneMode {
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
 
+  const fastExportMode = isFastExportMode();
   const [lampMode, setLampMode] = useState<LampMode>('dark');
-  const [activeBook, setActiveBook] = useState<BookRecord>(BOOK_RECORDS[0]);
+  const [activeBook, setActiveBook] = useState<BookRecord>(getInitialBook);
   const [sceneMode, setSceneMode] = useState<SceneMode>(getInitialSceneMode);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(() =>
     getInitialSceneMode() === 'listening' ? BODY_CONTENT_START_SEC : 0
   );
-  const [duration, setDuration] = useState<number>(BOOK_RECORDS[0].totalDuration);
+  const [duration, setDuration] = useState<number>(() => getInitialBook().totalDuration);
   const [isExporting1080p, setIsExporting1080p] = useState<boolean>(false);
   const [introReplayToken, setIntroReplayToken] = useState<number>(0);
 
@@ -184,7 +204,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (sceneMode !== 'intro') return;
+    if (sceneMode !== 'intro' || fastExportMode) return;
     introStartTsRef.current = performance.now();
 
     const tryStartWelcome = () => {
@@ -359,41 +379,277 @@ export default function App() {
       return;
     }
 
+    const targetBook = activeBook ?? BOOK_RECORDS[0];
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
     setIsPlaying(false);
     setCurrentTime(0);
-    setActiveBook(BOOK_RECORDS[0]);
-    setDuration(BOOK_RECORDS[0].totalDuration);
+    setActiveBook(targetBook);
+    setDuration(targetBook.totalDuration);
 
     if (!exporterRef.current) {
       exporterRef.current = new StudioVideoExporter();
     }
 
     setIsExporting1080p(true);
-    setSceneMode('intro');
-    setIntroReplayToken((n) => n + 1);
 
     try {
+      // Pre-fetch & decode BGM + narration BEFORE restarting the 3D intro
+      // so frame 0 of the opening animation and t=0 of the audio mix start in lockstep.
+      await exporterRef.current.prepareAudio(targetBook.audioUrl, (msg) => {
+        console.warn('[export]', msg);
+      });
+
+      setSceneMode('intro');
+      setIntroReplayToken((n) => n + 1);
+
       await exporterRef.current.start(
-        BOOK_RECORDS[0].audioUrl,
-        BOOK_RECORDS[0].id,
+        targetBook.audioUrl,
+        targetBook.id,
         () => {
           setIsExporting1080p(false);
         },
-        60,
+        30,
         (msg) => {
           console.warn('[export]', msg);
-          window.alert(msg);
         }
       );
-      void startPlayback(BOOK_RECORDS[0], 0);
+      void startPlayback(targetBook, 0);
     } catch {
       setIsExporting1080p(false);
     }
-  }, [isExporting1080p, startPlayback]);
+  }, [activeBook, isExporting1080p, startPlayback]);
+
+  // Deterministic fast 1080p 30fps export runner (only mounted when ?fastExport=1)
+  useEffect(() => {
+    if (!fastExportMode) return;
+
+    interface FastExportConfig {
+      bookId?: string;
+      fps?: number;
+      durationSec?: number;
+      full3d?: boolean;
+      renderScale?: number;
+      jpegQuality?: number;
+      frameEndpoint?: string;
+    }
+
+    const win = window as unknown as {
+      __shelfExportCtrl?: {
+        isSoftwareGl: boolean;
+        waitCovers: () => Promise<void>;
+        reset1080p: (bookId?: string, renderScale?: number) => void;
+        stepFrame: (
+          dt: number,
+          opts?: {
+            sceneMode?: SceneMode;
+            isPlaying?: boolean;
+            progress?: number;
+            platterOmega?: number;
+            skipRender?: boolean;
+          }
+        ) => HTMLCanvasElement;
+      };
+      __runFastExport?: (cfg?: FastExportConfig) => Promise<{
+        totalFrames: number;
+        rendered3dFrames: number;
+        loopFrames: number;
+        bookId: string;
+        durationSec: number;
+        renderScale: number;
+        isSoftwareGl: boolean;
+      }>;
+    };
+
+    const canvasToJpegBlob = (canvas: HTMLCanvasElement, quality: number) =>
+      new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('canvas.toBlob returned null'))),
+          'image/jpeg',
+          quality
+        );
+      });
+
+    win.__runFastExport = async (cfg: FastExportConfig = {}) => {
+      const ctrl = win.__shelfExportCtrl;
+      if (!ctrl) throw new Error('__shelfExportCtrl not initialized');
+
+      const book =
+        (cfg.bookId ? BOOK_RECORDS.find((b) => b.id === cfg.bookId) : undefined) ??
+        BOOK_RECORDS[0];
+      const fps = Math.max(1, Math.min(60, Math.round(cfg.fps ?? 30)));
+      const durationSec = Math.max(
+        1,
+        Math.min(book.totalDuration, cfg.durationSec ?? book.totalDuration)
+      );
+      const jpegQuality = cfg.jpegQuality ?? 0.93;
+      const endpoint = cfg.frameEndpoint ?? '/__frame';
+      const full3d = Boolean(cfg.full3d);
+      const renderScale =
+        typeof cfg.renderScale === 'number' && cfg.renderScale > 0
+          ? Math.max(0.5, Math.min(1, cfg.renderScale))
+          : ctrl.isSoftwareGl
+            ? 0.72
+            : 1.0;
+
+      // Wait briefly for fonts & all 16 real book cover textures without blocking offline containers
+      await Promise.all([
+        Promise.race([
+          document.fonts?.ready ?? Promise.resolve(),
+          new Promise((r) => window.setTimeout(r, 2000)),
+        ]),
+        Promise.race([ctrl.waitCovers(), new Promise((r) => window.setTimeout(r, 4000))]),
+      ]);
+
+      ctrl.reset1080p(book.id, renderScale);
+
+      const composite = document.createElement('canvas');
+      composite.width = 1920;
+      composite.height = 1080;
+      const ctx = composite.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      const overlay = new OrbitOverlayStepper();
+      overlay.reset(0);
+
+      // By t = 7.75s (1.64s past INTRO_TOTAL_DURATION_SEC = 6.11s), camera dolly,
+      // tonearm swing, and OrbitList fade-in are >99.5% settled — clean handoff point.
+      const INTRO_SETTLE_SEC = INTRO_TOTAL_DURATION_SEC + 1.64;
+      const spec = computeTurntableLoopSpec(fps, INTRO_SETTLE_SEC, durationSec);
+      const dt = 1 / spec.fps;
+      let rendered3dFrames = 0;
+
+      const sendBlob = async (blob: Blob, frameIdx: number) => {
+        const resp = await fetch(`${endpoint}?i=${frameIdx}&total=${spec.totalFrames}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'image/jpeg' },
+          body: blob,
+        });
+        if (!resp.ok) {
+          throw new Error(`Frame ${frameIdx} upload failed: HTTP ${resp.status}`);
+        }
+      };
+
+      const sendComposite = async (frameIdx: number) => {
+        const blob = await canvasToJpegBlob(composite, jpegQuality);
+        await sendBlob(blob, frameIdx);
+      };
+
+      const introLimit = full3d ? spec.totalFrames : spec.introFrames;
+      let staticOverviewBlob: Blob | null = null;
+
+      // Phase 1: Full 3D opening choreography + smooth push-in & OrbitList fade-in
+      for (let i = 0; i < introLimit; i++) {
+        const t = i * dt;
+        const mode: SceneMode = t < INTRO_TOTAL_DURATION_SEC ? 'intro' : 'listening';
+        const progressVal = Math.max(0, Math.min(1, t / book.totalDuration));
+
+        // During the static initial overview hold (0..0.60s), advance internal clock
+        // with skipRender: true and reuse frame 0's JPEG blob (zero wasted GPU/CPU draw!).
+        if (!full3d && t < 0.6 && staticOverviewBlob) {
+          ctrl.stepFrame(dt, {
+            sceneMode: 'intro',
+            isPlaying: true,
+            progress: progressVal,
+            skipRender: true,
+          });
+          await sendBlob(staticOverviewBlob, i);
+          continue;
+        }
+
+        const webglCanvas = ctrl.stepFrame(dt, {
+          sceneMode: mode,
+          isPlaying: true,
+          progress: progressVal,
+        });
+        rendered3dFrames += 1;
+
+        ctx.drawImage(webglCanvas, 0, 0, 1920, 1080);
+        const cueIdx = findActiveCueIndex(book.cues, t);
+        overlay.stepAndDraw(
+          ctx,
+          1920,
+          1080,
+          {
+            sceneMode: mode,
+            cues: book.cues,
+            activeCueIndex: cueIdx,
+            currentTime: t,
+            accentColor: book.accentColor,
+            isDark: true,
+            isPlaying: true,
+          },
+          dt
+        );
+        const blob = await canvasToJpegBlob(composite, jpegQuality);
+        if (i === 0) staticOverviewBlob = blob;
+        await sendBlob(blob, i);
+      }
+
+      // Phase 2: Capture ONE exact 360-degree spinning-turntable 3D loop (~72 frames),
+      // then composite the remaining 5,000+ frames in pure 2D Canvas (<15ms/frame!).
+      let capturedLoopFrames = 0;
+      if (!full3d && introLimit < spec.totalFrames) {
+        const loopBlobs: Blob[] = [];
+        const baseProgress = Math.max(0, Math.min(1, (introLimit * dt) / book.totalDuration));
+        for (let l = 0; l < spec.loopFrames; l++) {
+          const webglCanvas = ctrl.stepFrame(dt, {
+            sceneMode: 'listening',
+            isPlaying: true,
+            progress: baseProgress,
+            platterOmega: spec.loopOmegaRadPerSec,
+          });
+          rendered3dFrames += 1;
+          ctx.drawImage(webglCanvas, 0, 0, 1920, 1080);
+          loopBlobs.push(await canvasToJpegBlob(composite, 0.94));
+        }
+        capturedLoopFrames = loopBlobs.length;
+
+        for (let i = introLimit; i < spec.totalFrames; i++) {
+          const t = i * dt;
+          const loopIdx = (i - introLimit) % capturedLoopFrames;
+          const bmp = await createImageBitmap(loopBlobs[loopIdx]);
+          ctx.drawImage(bmp, 0, 0, 1920, 1080);
+          bmp.close();
+
+          const cueIdx = findActiveCueIndex(book.cues, t);
+          overlay.stepAndDraw(
+            ctx,
+            1920,
+            1080,
+            {
+              sceneMode: 'listening',
+              cues: book.cues,
+              activeCueIndex: cueIdx,
+              currentTime: t,
+              accentColor: book.accentColor,
+              isDark: true,
+              isPlaying: true,
+            },
+            dt
+          );
+          await sendComposite(i);
+        }
+      }
+
+      return {
+        totalFrames: spec.totalFrames,
+        rendered3dFrames,
+        loopFrames: capturedLoopFrames,
+        bookId: book.id,
+        durationSec,
+        renderScale,
+        isSoftwareGl: ctrl.isSoftwareGl,
+      };
+    };
+
+    return () => {
+      delete win.__runFastExport;
+    };
+  }, [fastExportMode]);
 
   const handleFrameRendered = useCallback((webglCanvas: HTMLCanvasElement, dt: number) => {
     if (exporterRef.current?.active) {
@@ -443,12 +699,14 @@ export default function App() {
         }}
       />
 
-      <YouTubeBgmPlayer
-        track={BGM_TRACKS[0]}
-        isPlaying={sceneMode === 'intro' || (sceneMode === 'listening' && isPlaying)}
-        bgmEnabled={true}
-        volume={0.28}
-      />
+      {!fastExportMode && (
+        <YouTubeBgmPlayer
+          track={BGM_TRACKS[0]}
+          isPlaying={sceneMode === 'intro' || (sceneMode === 'listening' && isPlaying)}
+          bgmEnabled={true}
+          volume={0.58}
+        />
+      )}
 
       <ReadingShelfCanvas
         books={BOOK_RECORDS}

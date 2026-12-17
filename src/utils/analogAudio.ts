@@ -165,7 +165,7 @@ class AnalogAudioEngine {
       this.synthMasterGain.gain.value = 0;
     }
 
-    const clampedVol = Math.max(0, Math.min(1, volume)) * 0.18;
+    const clampedVol = Math.max(0, Math.min(1, volume)) * 0.34;
     this.synthMasterGain.gain.setTargetAtTime(active ? clampedVol : 0, ctx.currentTime, 0.3);
 
     if (active && !this.synthActive) {
