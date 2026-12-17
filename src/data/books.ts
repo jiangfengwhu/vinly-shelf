@@ -1,7 +1,27 @@
 import richDadData from './richDadCues.json';
+import courageData from './courageCues-v2.json';
 import type { BgmTrack, BookRecord } from '../types/books';
 
 export const BOOK_RECORDS: BookRecord[] = [
+  {
+    id: 'courage-to-be-disliked',
+    title: '被讨厌的勇气',
+    subtitle: 'The Courage to Be Disliked · 阿德勒的哲学课',
+    author: '岸见一郎 / 古贺史健',
+    year: '2013',
+    catalogNo: 'SIDE A · LP-004',
+    coverImage: '/covers/courage-to-be-disliked.jpg',
+    spineColor: '#1d4e89',
+    accentColor: '#7fb3e0',
+    labelBg: '#16365e',
+    labelText: '#eaf2fb',
+    summary:
+      '一切烦恼都来自人际关系。学会课题分离：别人的评价不是你的课题，你的人生也不是别人的课题。所谓的自由，就是被别人讨厌。',
+    audioUrl: '/audio/courage-to-be-disliked-v2.mp3',
+    totalDuration: courageData.totalDuration,
+    isFeaturedTts: true,
+    cues: courageData.cues,
+  },
   {
     id: 'rich-dad-poor-dad',
     title: '穷爸爸与富爸爸',
@@ -230,6 +250,50 @@ export const BOOK_RECORDS: BookRecord[] = [
       },
     ],
   },
+  {
+    id: 'how-to-win-friends',
+    title: '人性的弱点',
+    subtitle: 'How to Win Friends and Influence People · 卡耐基处世经典',
+    author: '戴尔·卡耐基',
+    year: '1936',
+    catalogNo: 'SIDE A · LP-EP01',
+    coverImage: '/covers/how-to-win-friends.jpg',
+    spineColor: '#a31621',
+    accentColor: '#f2c14e',
+    labelBg: '#7d1019',
+    labelText: '#fdf3d8',
+    summary:
+      '书籍解说第一期。卡耐基的处世三原则：不批评、不指责、不抱怨；真诚地赞赏他人；站在对方的角度看问题。',
+    totalDuration: 30,
+    isFeaturedTts: false,
+    cues: [
+      { id: 'h1', chapter: '01 · 处世三原则', text: '不要批评、指责和抱怨——这是卡耐基的第一条原则。', keyIdea: '不批评', startTime: 0, endTime: 10 },
+      { id: 'h2', chapter: '02 · 真诚赞赏', text: '真诚地赞赏他人，是打开人心的钥匙。', keyIdea: '真诚赞赏', startTime: 10, endTime: 20 },
+      { id: 'h3', chapter: '03 · 换位思考', text: '站在对方的角度看问题，你会赢得真正的朋友。', keyIdea: '换位思考', startTime: 20, endTime: 30 },
+    ],
+  },
+  {
+    id: 'ming-dynasty',
+    title: '明朝那些事儿',
+    subtitle: '当年明月 · 朱元璋：从和尚到皇帝',
+    author: '当年明月',
+    year: '2006',
+    catalogNo: 'SIDE A · LP-EP02',
+    coverImage: '/covers/ming-dynasty.jpg',
+    spineColor: '#e8e0cc',
+    accentColor: '#b03a2e',
+    labelBg: '#3a3428',
+    labelText: '#f3ead2',
+    summary:
+      '书籍解说第二期。朱元璋从放牛娃、和尚到开国皇帝：一个一无所有的人，如何一步步走上权力的巅峰。',
+    totalDuration: 30,
+    isFeaturedTts: false,
+    cues: [
+      { id: 'm1', chapter: '01 · 放牛娃', text: '朱元璋小时候放牛，家里穷得揭不开锅。', keyIdea: '出身微末', startTime: 0, endTime: 10 },
+      { id: 'm2', chapter: '02 · 从和尚到义军', text: '出家当和尚，又投了义军，他的命运开始转弯。', keyIdea: '命运转折', startTime: 10, endTime: 20 },
+      { id: 'm3', chapter: '03 · 开国皇帝', text: '十六年后，他建立大明，成为开国皇帝。', keyIdea: '洪武大帝', startTime: 20, endTime: 30 },
+    ],
+  },
 ];
 
 export const BGM_TRACKS: BgmTrack[] = [
@@ -275,6 +339,8 @@ export const BGM_TRACKS: BgmTrack[] = [
 ];
 
 export interface CompanionCoverMeta {
+  title: string;
+  author: string;
   coverImage: string;
   spineColor: string;
   labelBg: string;
@@ -282,17 +348,19 @@ export interface CompanionCoverMeta {
 }
 
 export const COMPANION_BOOK_COVERS: CompanionCoverMeta[] = [
-  { coverImage: '/covers/atomic-habits.jpg', spineColor: '#e7e1d4', labelBg: '#2b2d30', accentColor: '#c89b52' },
-  { coverImage: '/covers/psychology-of-money.jpg', spineColor: '#ebe7de', labelBg: '#264336', accentColor: '#c9a353' },
-  { coverImage: '/covers/zero-to-one.jpg', spineColor: '#1b395c', labelBg: '#1b395c', accentColor: '#e5e0d5' },
-  { coverImage: '/covers/sapiens.jpg', spineColor: '#e8e2d6', labelBg: '#8c3b2b', accentColor: '#e2c48c' },
-  { coverImage: '/covers/deep-work.jpg', spineColor: '#eae4d7', labelBg: '#1d364d', accentColor: '#d49a4a' },
-  { coverImage: '/covers/design-everyday-things.jpg', spineColor: '#1f2326', labelBg: '#274659', accentColor: '#e2b15b' },
-  { coverImage: '/covers/shoe-dog.jpg', spineColor: '#252422', labelBg: '#9a3628', accentColor: '#e7dfd0' },
-  { coverImage: '/covers/meditations.jpg', spineColor: '#2c3034', labelBg: '#373b3e', accentColor: '#cbb286' },
-  { coverImage: '/covers/creative-act.jpg', spineColor: '#d8d2c6', labelBg: '#2a2927', accentColor: '#c9a36b' },
-  { coverImage: '/covers/steve-jobs.jpg', spineColor: '#f0eee8', labelBg: '#1d1d1f', accentColor: '#b5b5b5' },
-  { coverImage: '/covers/design-as-art.jpg', spineColor: '#e5ded0', labelBg: '#b8422b', accentColor: '#ece4d4' },
-  { coverImage: '/covers/alchemist.jpg', spineColor: '#c96f32', labelBg: '#8a4421', accentColor: '#f0c76e' },
+  { title: '人性的弱点 How to Win Friends and Influence People', author: '戴尔·卡耐基 Dale Carnegie', coverImage: '/covers/how-to-win-friends.jpg', spineColor: '#a31621', labelBg: '#7d1019', accentColor: '#f2c14e' },
+  { title: '明朝那些事儿', author: '当年明月', coverImage: '/covers/ming-dynasty.jpg', spineColor: '#e8e0cc', labelBg: '#3a3428', accentColor: '#b03a2e' },
+  { title: '原子习惯 Atomic Habits', author: 'James Clear', coverImage: '/covers/atomic-habits.jpg', spineColor: '#e7e1d4', labelBg: '#2b2d30', accentColor: '#c89b52' },
+  { title: '金钱心理学 The Psychology of Money', author: 'Morgan Housel', coverImage: '/covers/psychology-of-money.jpg', spineColor: '#ebe7de', labelBg: '#264336', accentColor: '#c9a353' },
+  { title: '从0到1 Zero to One', author: 'Peter Thiel', coverImage: '/covers/zero-to-one.jpg', spineColor: '#1b395c', labelBg: '#1b395c', accentColor: '#e5e0d5' },
+  { title: '人类简史 Sapiens', author: 'Yuval Noah Harari', coverImage: '/covers/sapiens.jpg', spineColor: '#e8e2d6', labelBg: '#8c3b2b', accentColor: '#e2c48c' },
+  { title: '深度工作 Deep Work', author: 'Cal Newport', coverImage: '/covers/deep-work.jpg', spineColor: '#eae4d7', labelBg: '#1d364d', accentColor: '#d49a4a' },
+  { title: '设计心理学 The Design of Everyday Things', author: 'Don Norman', coverImage: '/covers/design-everyday-things.jpg', spineColor: '#1f2326', labelBg: '#274659', accentColor: '#e2b15b' },
+  { title: '鞋狗 Shoe Dog', author: 'Phil Knight', coverImage: '/covers/shoe-dog.jpg', spineColor: '#252422', labelBg: '#9a3628', accentColor: '#e7dfd0' },
+  { title: '沉思录 Meditations', author: 'Marcus Aurelius', coverImage: '/covers/meditations.jpg', spineColor: '#2c3034', labelBg: '#373b3e', accentColor: '#cbb286' },
+  { title: '创造力 The Creative Act', author: 'Rick Rubin', coverImage: '/covers/creative-act.jpg', spineColor: '#d8d2c6', labelBg: '#2a2927', accentColor: '#c9a36b' },
+  { title: '史蒂夫·乔布斯传 Steve Jobs', author: 'Walter Isaacson', coverImage: '/covers/steve-jobs.jpg', spineColor: '#f0eee8', labelBg: '#1d1d1f', accentColor: '#b5b5b5' },
+  { title: '作为艺术的设计 Design as Art', author: 'Bruno Munari', coverImage: '/covers/design-as-art.jpg', spineColor: '#e5ded0', labelBg: '#b8422b', accentColor: '#ece4d4' },
+  { title: '牧羊少年奇幻之旅 The Alchemist', author: 'Paulo Coelho', coverImage: '/covers/alchemist.jpg', spineColor: '#c96f32', labelBg: '#8a4421', accentColor: '#f0c76e' },
 ];
 

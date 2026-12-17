@@ -192,6 +192,7 @@ export function ReadingShelfCanvas({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const isOfflineRender = new URLSearchParams(window.location.search).get('offline') === '1';
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
@@ -1057,14 +1058,19 @@ export function ReadingShelfCanvas({
       // Push freshly rendered WebGL frame synchronously into 1080p video exporter if recording
       cur.onFrameRendered?.(renderer.domElement, dt);
 
-      if (isSoftwareGl) {
+      if (isOfflineRender) {
+        // Offline frame capture: no self-scheduling; host calls __tickOnce per frame.
+      } else if (isSoftwareGl) {
         afterDraw(tick);
       } else {
         frameId = window.requestAnimationFrame(tick);
       }
     }
 
-    if (isSoftwareGl) {
+    if (isOfflineRender) {
+      (window as unknown as { __tickOnce?: () => void }).__tickOnce = () => tick();
+      tick();
+    } else if (isSoftwareGl) {
       frameId = window.setTimeout(tick, 16);
     } else {
       frameId = window.requestAnimationFrame(tick);
