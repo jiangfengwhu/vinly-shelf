@@ -235,6 +235,7 @@ export class StudioVideoExporter {
   private compositeCanvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private recorder: MediaRecorder | null = null;
+  private videoTrack: MediaStreamTrack | null = null;
   private chunks: Blob[] = [];
   private audioCtx: AudioContext | null = null;
   private audioDest: MediaStreamAudioDestinationNode | null = null;
@@ -263,7 +264,12 @@ export class StudioVideoExporter {
     return this.isRecording;
   }
 
-  async start(audioUrl: string | undefined, slug: string, onComplete: () => void): Promise<void> {
+  async start(
+    audioUrl: string | undefined,
+    slug: string,
+    onComplete: () => void,
+    fps = 60
+  ): Promise<void> {
     if (this.isRecording) return;
     this.chunks = [];
     this.narrationStarted = false;
@@ -298,7 +304,13 @@ export class StudioVideoExporter {
       }
     }
 
-    const videoStream = this.compositeCanvas.captureStream(30);
+    const exportFps = Math.max(1, Math.min(120, Math.round(fps) || 60));
+    // Manual frame capture: captureStream(0) + requestFrame() per pushed frame
+    // so every composited frame is recorded at its real timestamp (60fps on a
+    // 60Hz render loop), instead of the browser sampling the canvas at its
+    // own cadence and dropping frames under load.
+    const videoStream = this.compositeCanvas.captureStream(0);
+    this.videoTrack = videoStream.getVideoTracks()[0] ?? null;
     const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
     if (this.audioDest) {
       tracks.push(...this.audioDest.stream.getAudioTracks());
@@ -309,7 +321,8 @@ export class StudioVideoExporter {
     this.extension = extension;
 
     const options: MediaRecorderOptions = {
-      videoBitsPerSecond: 8_000_000,
+      // ~8 Mbps at 30fps, scaled up for 60fps so per-frame quality holds.
+      videoBitsPerSecond: exportFps > 30 ? 14_000_000 : 8_000_000,
       audioBitsPerSecond: 192_000,
     };
     if (mimeType) {
@@ -424,6 +437,11 @@ export class StudioVideoExporter {
       state.isDark,
       state.isPlaying
     );
+
+    const track = this.videoTrack as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | null;
+    track?.requestFrame?.();
   }
 
   stop(): void {
@@ -464,6 +482,7 @@ export class StudioVideoExporter {
     }
     this.audioDest = null;
     this.audioBuffer = null;
+    this.videoTrack = null;
     this.recorder = null;
     this.chunks = [];
     this.isRecording = false;

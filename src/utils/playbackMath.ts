@@ -75,11 +75,18 @@ export function computeOrbitPlacement(
   const y = Math.sin(rad) * radius;
 
   const scale = Math.max(0.76, 1 - absOffset * 0.075);
+  // Continuous falloff: activeIndex may be fractional (video exporter passes a
+  // smoothed index). Integer offsets keep the original values exactly
+  // (0→1, 1→0.62, 2→0.34, 3→0.16, ≥4→0); fractional offsets interpolate.
+  // The previous exact-integer checks returned opacity 0 for every fractional
+  // offset, which made exported videos lose the right-side subtitles entirely.
+  const opacityStops = [1, 0.62, 0.34, 0.16, 0];
   let opacity = 0;
-  if (absOffset === 0) opacity = 1;
-  else if (absOffset === 1) opacity = 0.62;
-  else if (absOffset === 2) opacity = 0.34;
-  else if (absOffset === 3) opacity = 0.16;
+  if (absOffset < opacityStops.length - 1) {
+    const lo = Math.floor(absOffset);
+    const frac = absOffset - lo;
+    opacity = opacityStops[lo] + (opacityStops[lo + 1] - opacityStops[lo]) * frac;
+  }
 
   return {
     offset,
