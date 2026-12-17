@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import richDadData from '../data/richDadCues.json';
+import courageData from '../data/courageCues-v2.json';
 import {
   clampCueIndex,
   computeOrbitPlacement,
@@ -18,6 +19,19 @@ test('findActiveCueIndex resolves exact cue boundaries and clamps out-of-range t
   assert.equal(findActiveCueIndex(cues, 22.0), 4);
   assert.equal(findActiveCueIndex(cues, 999), cues.length - 1);
   assert.equal(findActiveCueIndex([], 10), 0);
+});
+
+test('findActiveCueIndex holds previous cue during inter-cue gaps (no 2->1->3 jump)', () => {
+  // courageCues-v2 has a 0.35s breathing gap between w2 (idx 1, ends 11.48)
+  // and c1 (idx 2, starts 11.83); the old fallback returned 0 inside the gap.
+  const cues = courageData.cues;
+  assert.equal(findActiveCueIndex(cues, 11.6), 1);
+  const seq: number[] = [];
+  for (let t = 0; t <= courageData.totalDuration + 1; t += 1 / 60) {
+    const i = findActiveCueIndex(cues, t);
+    if (seq[seq.length - 1] !== i) seq.push(i);
+  }
+  assert.deepEqual(seq, cues.map((_, i) => i));
 });
 
 test('formatTimecode produces MM:SS tabular strings safely', () => {

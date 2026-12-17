@@ -25,17 +25,19 @@ export function findActiveCueIndex(cues: readonly SubtitleCue[], currentTime: nu
   if (cues.length === 0) return 0;
   const clamped = Math.max(0, Number.isFinite(currentTime) ? currentTime : 0);
 
+  // Return the last cue that has started. During a gap between cues
+  // (e.g. the breathing pause after the welcome line) this keeps the
+  // previous cue active instead of falling back to cue 0, which made
+  // the orbit jump 2 -> 1 -> 3 at the gap.
+  let active = 0;
   for (let i = 0; i < cues.length; i++) {
-    const cue = cues[i];
-    if (clamped >= cue.startTime && clamped < cue.endTime) {
-      return i;
+    if (clamped >= cues[i].startTime) {
+      active = i;
+    } else {
+      break;
     }
   }
-
-  if (clamped >= cues[cues.length - 1].startTime) {
-    return cues.length - 1;
-  }
-  return 0;
+  return active;
 }
 
 /**
