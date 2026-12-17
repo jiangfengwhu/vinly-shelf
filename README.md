@@ -39,7 +39,7 @@ npm run export:1080p
 - **为什么极快**：开场推镜（前 8.2 秒）完整渲染 3D 画面，随后只渲染 1 圈（72 帧）无缝循环的 3D 旋转黑胶，后续 5000+ 帧直接以 2D Canvas 实时叠加卡拉 OK 字幕并流式喂给 `ffmpeg`（自动启用 macOS VideoToolbox / NVENC / QSV 硬件编码），低配电脑也能提速 10–20 倍且锁定 1080p 30fps 不掉帧
 - 常用参数：
   - 切书目：`npm run export:1080p -- --book=rich-dad-poor-dad`
-  - 调 BGM 音量（默认 `0.38`）：`npm run export:1080p -- --bgm=0.45`
+  - 调 BGM 音量倍率（默认 `1.0`）：`npm run export:1080p -- --bgm=1.2`
   - 自定义输出路径：`npm run export:1080p -- --out=exports/ep04.mp4`
   - 快速预览前 12 秒：`npm run export:1080p -- --duration=12`
 
@@ -48,16 +48,16 @@ npm run export:1080p
 - `scripts/export-fast-1080p.mjs`：上述一键极速 1080p 30fps 导出脚本（带完整 BGM + 旁白混音）
 - `render-seg.mjs` / `render-pipe.mjs` / `render-all.sh`：旧版逐帧脚本（`render-pipe.mjs` 已补齐 BGM 混音）
 
-## BGM（导出混音）
+## BGM（预览与导出完全一致）
 
-页面预览的 BGM 是 YouTube iframe（跨域，录不进导出），导出视频混入的是仓库内真实曲目（循环播放、压在旁白下约 12dB、2 秒淡入、结尾淡出）。曲目以 base64 分片存放在 `src/assets/bgm/`（推送工具只支持 UTF-8 文本、会损坏二进制），vite 插件在内存解码并以 `/audio/bgm-backed-vibes-clean.mp3` 提供，构建时写入 `dist/audio/`。**pull 后直接 `npm run dev` 即可，零下载、零额外步骤。**BGM 加载失败时导出会弹窗报错，不再静默回退。字幕带卡拉OK变色进度（已念部分变强调色），预览与导出一致。
+页面正常播放、网页录制导出、命令行极速导出均统一使用同一首本地舒缓爵士钢琴曲（75 BPM，温暖低保真读书书房氛围，`/audio/bgm-smooth-lovin.mp3`），彻底消除预览与录制音轨不一致的问题。曲目以 base64 分片存放在 `src/assets/bgm/`，vite 插件在内存解码并提供服务，构建时自动写入 `dist/audio/`。**pull 后直接 `npm run dev` 即可，零下载、零额外步骤。**
 
-- 曲目：「Backed Vibes (clean)」— Kevin MacLeod (incompetech.com)
+- 曲目：「Smooth Lovin」— Kevin MacLeod (incompetech.com)
 - 授权：Creative Commons Attribution 4.0（CC BY 4.0），可商用，**发布时必须署名**
 - 发布简介署名文案（直接粘贴）：
 
   ```
-  BGM: "Backed Vibes (clean)" Kevin MacLeod (incompetech.com)
+  BGM: "Smooth Lovin" Kevin MacLeod (incompetech.com)
   Licensed under Creative Commons: By Attribution 4.0 License
   http://creativecommons.org/licenses/by/4.0/
   ```

@@ -64,7 +64,7 @@ function parseArgs(argv) {
   const opts = {
     book: 'courage-to-be-disliked',
     fps: 30,
-    bgm: 0.38,
+    bgm: 1.0,
     out: '',
     duration: 0,
     full3d: false,
@@ -79,7 +79,7 @@ function parseArgs(argv) {
     else if (arg === '--rebuild') opts.rebuild = true;
     else if (arg.startsWith('--book=')) opts.book = arg.slice(7);
     else if (arg.startsWith('--fps=')) opts.fps = Math.max(1, Math.min(60, Number(arg.slice(6)) || 30));
-    else if (arg.startsWith('--bgm=')) opts.bgm = Math.max(0, Math.min(2, Number(arg.slice(6))));
+    else if (arg.startsWith('--bgm=')) opts.bgm = Math.max(0, Math.min(3, Number(arg.slice(6))));
     else if (arg.startsWith('--out=')) opts.out = arg.slice(6);
     else if (arg.startsWith('--duration=')) opts.duration = Math.max(0, Number(arg.slice(11)) || 0);
     else if (arg.startsWith('--3d-scale=')) opts.renderScale = Math.max(0.5, Math.min(1, Number(arg.slice(11)) || 0));
@@ -167,7 +167,7 @@ function findChromeExecutable() {
 }
 
 function ensureBgmFile() {
-  const targetPath = path.join(ROOT, 'public/audio/bgm-backed-vibes-clean.mp3');
+  const targetPath = path.join(ROOT, 'public/audio/bgm-smooth-lovin.mp3');
   if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 100_000) {
     return targetPath;
   }
@@ -178,10 +178,10 @@ function ensureBgmFile() {
   }
   const parts = fs
     .readdirSync(partsDir)
-    .filter((f) => f.startsWith('bgm-backed-vibes-clean.b64.part-'))
+    .filter((f) => f.startsWith('bgm-smooth-lovin.b64.part-'))
     .sort();
   if (parts.length === 0) {
-    throw new Error('src/assets/bgm/ 下缺少 bgm-backed-vibes-clean.b64.part-* 分片文件');
+    throw new Error('src/assets/bgm/ 下缺少 bgm-smooth-lovin.b64.part-* 分片文件');
   }
   const b64 = parts.map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8')).join('');
   const buf = Buffer.from(b64, 'base64');
@@ -307,16 +307,18 @@ async function main() {
   console.log(` 分辨率:   1920x1080 @ ${opts.fps}fps (${targetDuration.toFixed(2)}s)`);
   console.log(` 编码器:   ${encoder.name}`);
   console.log(` 模式:     ${opts.full3d ? '全帧 3D 渲染' : '极速循环渲染 (318 帧 3D + 2D 实时字幕合成)'}`);
-  console.log(` 音频混音: 旁白 100% + BGM ${Math.round(opts.bgm * 100)}% (2s 淡入 / 1.5s 淡出)`);
+  console.log(` 音频混音: 旁白 100% + BGM ${Math.round(opts.bgm * 100)}% (Smooth Lovin 舒缓爵士钢琴 / 1.4s 淡入 / 1.5s 淡出)`);
   console.log(` 输出路径: ${opts.out}`);
   console.log('====================================================');
 
   // Build ffmpeg dual-track audio mix filter (normalize=0 preserves full loudness!)
+  // Uses the exact same pre-mastered calm 75 BPM jazz piano track and 0.62 gain as webpage playback/export.
+  const effectiveBgmGain = (0.62 * opts.bgm).toFixed(3);
   const audioFilter =
     opts.bgm > 0.001
       ? [
           `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1.0[narr]`,
-          `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${opts.bgm.toFixed(3)},afade=t=in:st=0:d=1.8,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=1.5[bgm]`,
+          `[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${effectiveBgmGain},afade=t=in:st=0:d=1.4,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=1.5[bgm]`,
           `[narr][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,alimiter=limit=0.95[aout]`,
         ].join(';')
       : `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,alimiter=limit=0.95[aout]`;

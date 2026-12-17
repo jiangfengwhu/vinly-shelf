@@ -12,9 +12,11 @@ import { INTRO_TOTAL_DURATION_SEC } from './scene/cameraChoreography';
 import { clampCueIndex, findActiveCueIndex } from './utils/playbackMath';
 import { analogAudio } from './utils/analogAudio';
 import {
+  EXPORT_BGM_GAIN,
   OrbitOverlayStepper,
   StudioVideoExporter,
   computeTurntableLoopSpec,
+  preloadExportBgm,
 } from './utils/videoExporter';
 import { ReadingShelfCanvas, type SceneMode } from './components/ReadingShelfCanvas';
 import { OrbitList } from './components/OrbitList';
@@ -95,8 +97,14 @@ export default function App() {
   }, [isDark]);
 
   useEffect(() => {
-    analogAudio.setCrackle(sceneMode === 'listening' && isPlaying);
-  }, [sceneMode, isPlaying]);
+    if (!fastExportMode) {
+      void preloadExportBgm();
+    }
+  }, [fastExportMode]);
+
+  useEffect(() => {
+    analogAudio.setCrackle(sceneMode === 'listening' && isPlaying && !isExporting1080p);
+  }, [sceneMode, isPlaying, isExporting1080p]);
 
   useEffect(() => {
     return () => {
@@ -685,6 +693,7 @@ export default function App() {
       <audio
         ref={audioRef}
         src={activeBook.audioUrl}
+        muted={isExporting1080p}
         preload="auto"
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
@@ -702,9 +711,9 @@ export default function App() {
       {!fastExportMode && (
         <YouTubeBgmPlayer
           track={BGM_TRACKS[0]}
-          isPlaying={sceneMode === 'intro' || (sceneMode === 'listening' && isPlaying)}
-          bgmEnabled={true}
-          volume={0.58}
+          isPlaying={!isExporting1080p && (sceneMode === 'intro' || (sceneMode === 'listening' && isPlaying))}
+          bgmEnabled={!isExporting1080p}
+          volume={EXPORT_BGM_GAIN}
         />
       )}
 

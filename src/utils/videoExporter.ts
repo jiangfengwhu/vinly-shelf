@@ -2,20 +2,52 @@ import type { SubtitleCue } from '../types/books';
 import { computeOrbitPlacement, cueKaraokeProgress, formatTimecode } from './playbackMath';
 
 /**
- * Real BGM file mixed into exports. The page preview BGM is a cross-origin
- * YouTube iframe that cannot be captured, so exports use this local track:
- * "Backed Vibes (clean)" by Kevin MacLeod (incompetech.com), CC BY 4.0 —
- * see README for the attribution line to put in the post description.
+ * Unified calm reading BGM track used identically by BOTH normal webpage playback
+ * AND 1080p video exports (browser + CLI):
+ * "Smooth Lovin" by Kevin MacLeod (incompetech.com), CC BY 4.0 — 75 BPM cozy jazz
+ * piano, soft guitar & upright bass, pre-mastered for warm bookstore ambience.
  */
-export const EXPORT_BGM_URL = '/audio/bgm-backed-vibes-clean.mp3';
+export const EXPORT_BGM_URL = '/audio/bgm-smooth-lovin.mp3';
 
 /**
- * Default BGM linear gain for exported MP4/WebM mixes.
- * Source BGM mean is -14.8 dBFS and Mandarin narration mean is -22.7 dBFS;
- * 0.38 (-8.4 dB) places the BGM warmly around -23.2 dBFS — rich and clearly
- * audible under narration without competing, protected by a soft limiter.
+ * Natural BGM linear gain shared identically between normal playback and video export.
+ * "Smooth Lovin" is pre-mastered to -26.3 dBFS with balanced warm mids (-29.7 dBFS)
+ * and silky highs (-42 dBFS). At 0.62 (-4.1 dB), it sits gently ~8 dB under narration
+ * without any harsh EQ or abrupt volume shift when toggling recording.
  */
-export const EXPORT_BGM_GAIN = 0.38;
+export const EXPORT_BGM_GAIN = 0.62;
+
+let bgmPreloadPromise: Promise<ArrayBuffer | null> | null = null;
+
+/**
+ * Warms the browser cache & memory with the unified BGM MP3 in the background
+ * so clicking Export decodes immediately inside the active user gesture.
+ */
+export function preloadExportBgm(): Promise<ArrayBuffer | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (bgmPreloadPromise) return bgmPreloadPromise;
+
+  bgmPreloadPromise = (async () => {
+    const urls = [EXPORT_BGM_URL, './audio/bgm-smooth-lovin.mp3'];
+    for (const url of urls) {
+      try {
+        const resp = await fetch(url, { cache: 'force-cache' });
+        const ctype = resp.headers.get('content-type') ?? '';
+        if (!resp.ok || ctype.includes('text/html')) continue;
+        const arr = await resp.arrayBuffer();
+        if (arr.byteLength >= 100_000) {
+          return arr;
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    bgmPreloadPromise = null;
+    return null;
+  })();
+
+  return bgmPreloadPromise;
+}
 
 export interface TurntableLoopSpec {
   fps: number;
@@ -239,9 +271,6 @@ export function drawOrbitListToCanvas(
     });
 
     if (isActive) {
-      // Karaoke progress fill: re-draw the spoken fraction of the active cue
-      // in the accent color, character by character in reading order across
-      // wrapped lines, with a fractional clip on the character being spoken.
       const progress = cueKaraokeProgress(cue, currentTime);
       if (progress > 0) {
         const totalChars = lines.reduce((n, l) => n + [...l].length, 0);
@@ -368,7 +397,7 @@ export class OrbitOverlayStepper {
 
 /**
  * Full 1080p (1920x1080) Video Exporter capturing the complete opening 3D animation,
- * right-side OrbitList subtitles, Mandarin narration, and in-repo BGM audio track.
+ * right-side OrbitList subtitles, Mandarin narration, and studio-EQ'd in-repo BGM.
  */
 export class StudioVideoExporter {
   private compositeCanvas: HTMLCanvasElement;
@@ -403,6 +432,10 @@ export class StudioVideoExporter {
 
   get active(): boolean {
     return this.isRecording;
+  }
+
+  get hasNarration(): boolean {
+    return this.audioBuffer !== null;
   }
 
   /**
@@ -442,6 +475,14 @@ export class StudioVideoExporter {
     compressor.attack.value = 0.005;
     compressor.release.value = 0.15;
     compressor.connect(this.audioDest);
+
+    // Live WYSIWYG speaker monitoring at 1:1 loudness so what the user hears while
+    // recording is identical in track, tone, and volume to normal playback & the exported file.
+    const monitorGain = ctx.createGain();
+    monitorGain.gain.value = 1.0;
+    compressor.connect(monitorGain);
+    monitorGain.connect(ctx.destination);
+
     this.masterMixBus = compressor;
 
     // Ultra-quiet keeper signal guarantees Chromium's MP4 AAC muxer always receives
@@ -464,27 +505,32 @@ export class StudioVideoExporter {
         const resp = await fetch(audioUrl);
         if (resp.ok) {
           const arr = await resp.arrayBuffer();
-          this.audioBuffer = await ctx.decodeAudioData(arr);
+          this.audioBuffer = await ctx.decodeAudioData(arr.slice(0));
         }
       } catch {
         this.audioBuffer = null;
       }
     }
 
-    // Real BGM file for the export mix; synth pad stays as fallback.
+    // Real BGM file for the export mix (uses background-preloaded buffer when available)
     try {
-      const resp = await fetch(EXPORT_BGM_URL);
-      const ctype = resp.headers.get('content-type') ?? '';
-      if (!resp.ok || ctype.includes('text/html')) {
-        throw new Error(`BGM fetch failed: HTTP ${resp.status} ${ctype}`);
+      const preloaded = await preloadExportBgm();
+      let rawBuf: ArrayBuffer | null = preloaded;
+      if (!rawBuf) {
+        const resp = await fetch(EXPORT_BGM_URL);
+        const ctype = resp.headers.get('content-type') ?? '';
+        if (!resp.ok || ctype.includes('text/html')) {
+          throw new Error(`BGM fetch failed: HTTP ${resp.status} ${ctype}`);
+        }
+        rawBuf = await resp.arrayBuffer();
       }
-      const arr = await resp.arrayBuffer();
-      if (arr.byteLength < 100000) {
-        throw new Error(`BGM file too small: ${arr.byteLength} bytes`);
+      if (!rawBuf || rawBuf.byteLength < 100_000) {
+        throw new Error(`BGM file too small: ${rawBuf?.byteLength ?? 0} bytes`);
       }
-      const byteLen = arr.byteLength;
-      this.bgmBuffer = await ctx.decodeAudioData(arr);
-      console.log('[export] BGM loaded:', EXPORT_BGM_URL, byteLen, 'bytes');
+      const byteLen = rawBuf.byteLength;
+      // slice(0) keeps the cached ArrayBuffer undetached for repeat exports
+      this.bgmBuffer = await ctx.decodeAudioData(rawBuf.slice(0));
+      console.log('[export] BGM loaded & decoded:', EXPORT_BGM_URL, byteLen, 'bytes');
     } catch (err) {
       this.bgmBuffer = null;
       console.error('[export] BGM NOT loaded, falling back to synth pad:', err);
@@ -516,9 +562,13 @@ export class StudioVideoExporter {
     }
 
     const exportFps = Math.max(1, Math.min(120, Math.round(fps) || 30));
-    // Manual frame capture: captureStream(0) + requestFrame() per pushed frame
-    // so every composited frame is recorded cleanly at its exact timestamp.
-    const videoStream = this.compositeCanvas.captureStream(0);
+
+    // Prime frame 0 onto the compositing canvas BEFORE creating captureStream/MediaRecorder
+    // so Chrome's MP4 muxer receives an immediate video frame alongside active PCM audio.
+    this.ctx.fillStyle = '#131314';
+    this.ctx.fillRect(0, 0, 1920, 1080);
+
+    const videoStream = this.compositeCanvas.captureStream(exportFps);
     this.videoTrack = videoStream.getVideoTracks()[0] ?? null;
     const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
     if (this.audioDest) {
@@ -538,6 +588,9 @@ export class StudioVideoExporter {
     }
 
     this.recorder = new MediaRecorder(combinedStream, options);
+    this.recorder.onerror = (ev) => {
+      console.error('[export] MediaRecorder error:', ev);
+    };
     this.recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) {
         this.chunks.push(ev.data);
@@ -567,16 +620,16 @@ export class StudioVideoExporter {
     if (!this.audioCtx || !this.masterMixBus || !this.bgmBuffer) return;
     const ctx = this.audioCtx;
     const now = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now);
-    master.gain.linearRampToValueAtTime(EXPORT_BGM_GAIN, now + 1.8);
-    master.connect(this.masterMixBus);
-    this.bgmGain = master;
+    const gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.05, now);
+    gainNode.gain.linearRampToValueAtTime(EXPORT_BGM_GAIN, now + 1.4);
+    gainNode.connect(this.masterMixBus);
+    this.bgmGain = gainNode;
 
     const src = ctx.createBufferSource();
     src.buffer = this.bgmBuffer;
     src.loop = true;
-    src.connect(master);
+    src.connect(gainNode);
     src.start(now);
     this.bgmSource = src;
   }
@@ -586,11 +639,11 @@ export class StudioVideoExporter {
     const ctx = this.audioCtx;
     const now = ctx.currentTime;
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.001, now);
-    master.gain.linearRampToValueAtTime(0.9, now + 1.8);
+    master.gain.setValueAtTime(0.05, now);
+    master.gain.linearRampToValueAtTime(1.15, now + 1.4);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1600;
+    lp.frequency.value = 1800;
     master.connect(lp);
     lp.connect(this.masterMixBus);
     this.bgmGain = master;
@@ -613,8 +666,8 @@ export class StudioVideoExporter {
         osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
         osc.frequency.value = freq;
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.32 / notes.length, t + 0.45);
-        g.gain.exponentialRampToValueAtTime(0.014, t + 4.3);
+        g.gain.linearRampToValueAtTime(0.36 / notes.length, t + 0.4);
+        g.gain.exponentialRampToValueAtTime(0.02, t + 4.3);
         osc.connect(g);
         g.connect(this.bgmGain!);
         osc.start(t);

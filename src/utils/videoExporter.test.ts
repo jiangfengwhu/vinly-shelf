@@ -6,9 +6,9 @@ import {
   computeTurntableLoopSpec,
 } from './videoExporter';
 
-test('EXPORT_BGM_GAIN is boosted for clear audibility under narration', () => {
-  assert.equal(EXPORT_BGM_URL, '/audio/bgm-backed-vibes-clean.mp3');
-  assert.ok(EXPORT_BGM_GAIN >= 0.35 && EXPORT_BGM_GAIN <= 0.5);
+test('EXPORT_BGM_GAIN uses unified calm reading BGM at warm balanced gain under narration', () => {
+  assert.equal(EXPORT_BGM_URL, '/audio/bgm-smooth-lovin.mp3');
+  assert.ok(EXPORT_BGM_GAIN >= 0.45 && EXPORT_BGM_GAIN <= 0.85);
 });
 
 test('computeTurntableLoopSpec creates exact 2*PI seamless platter loop at 30fps', () => {

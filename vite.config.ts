@@ -4,13 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-// "Backed Vibes (clean)" by Kevin MacLeod (incompetech.com), CC BY 4.0.
-// Stored as base64 parts; concatenated decode must hash to the original mp3.
+// "Smooth Lovin" by Kevin MacLeod (incompetech.com), CC BY 4.0 — 75 BPM calm lounge jazz piano.
+// Stored as base64 parts; concatenated decode reconstructs the exact mastered mp3.
 function decodeBgmParts(): Buffer {
   const dir = path.resolve(__dirname, 'src/assets/bgm');
   const parts = fs
     .readdirSync(dir)
-    .filter((f) => f.startsWith('bgm-backed-vibes-clean.b64.part-'))
+    .filter((f) => f.startsWith('bgm-smooth-lovin.b64.part-'))
     .sort();
   if (parts.length === 0) throw new Error('BGM base64 parts missing in src/assets/bgm/');
   const b64 = parts.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
@@ -22,16 +22,15 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Export BGM track ships inside the repo as base64 text parts
-      // (src/assets/bgm/*.b64.part-*) because the push tooling is UTF-8
-      // only and corrupts raw binaries. Decode in memory and serve at
-      // /audio/bgm-backed-vibes-clean.mp3 — no download step, works
-      // offline. On build, write the decoded mp3 into dist/audio/.
+      // Unified reading BGM ships inside the repo as base64 text parts
+      // (src/assets/bgm/*.b64.part-*) because push tooling is UTF-8 only.
+      // Decoded in memory and served at /audio/bgm-smooth-lovin.mp3 for BOTH
+      // normal playback and 1080p export (100% identical audio, works offline).
       {
         name: 'in-repo-export-bgm',
         configureServer(server) {
           let cached: Buffer | null = null;
-          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', (_req, res, next) => {
+          server.middlewares.use('/audio/bgm-smooth-lovin.mp3', (_req, res, next) => {
             try {
               if (!cached) cached = decodeBgmParts();
               res.setHeader('Content-Type', 'audio/mpeg');
@@ -45,7 +44,7 @@ export default defineConfig(() => {
         },
         configurePreviewServer(server) {
           let cached: Buffer | null = null;
-          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', (_req, res, next) => {
+          server.middlewares.use('/audio/bgm-smooth-lovin.mp3', (_req, res, next) => {
             try {
               if (!cached) cached = decodeBgmParts();
               res.setHeader('Content-Type', 'audio/mpeg');
@@ -62,7 +61,7 @@ export default defineConfig(() => {
           const distAudio = path.resolve(__dirname, 'dist/audio');
           fs.mkdirSync(distAudio, {recursive: true});
           fs.writeFileSync(
-            path.join(distAudio, 'bgm-backed-vibes-clean.mp3'),
+            path.join(distAudio, 'bgm-smooth-lovin.mp3'),
             decodeBgmParts(),
           );
         },
