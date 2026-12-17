@@ -376,12 +376,12 @@ export function ReadingShelfCanvas({
       const discTopMat = new THREE.MeshPhysicalMaterial({
         map: initDiscTex,
         bumpMap: grooveBumpTex,
-        bumpScale: 0.0008,
+        bumpScale: 0.00025,
         color: 0xffffff,
-        roughness: 0.28,
-        metalness: 0.1,
-        clearcoat: 0.48,
-        clearcoatRoughness: 0.22,
+        roughness: 0.34,
+        metalness: 0.08,
+        clearcoat: 0.3,
+        clearcoatRoughness: 0.38,
       });
       const discSpinMesh = new THREE.Mesh(discGeo, [discRimMat, discTopMat, discTopMat]);
       discSpinMesh.castShadow = true;

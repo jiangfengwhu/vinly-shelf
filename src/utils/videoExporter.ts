@@ -314,7 +314,8 @@ export class StudioVideoExporter {
     audioUrl: string | undefined,
     slug: string,
     onComplete: () => void,
-    fps = 60
+    fps = 60,
+    onWarning?: (msg: string) => void
   ): Promise<void> {
     if (this.isRecording) return;
     this.chunks = [];
@@ -350,14 +351,27 @@ export class StudioVideoExporter {
       }
 
       // Real BGM file for the export mix; synth pad stays as fallback.
+      // Never fail silently: a missing file (SPA fallback returns HTML
+      // with HTTP 200) used to decode-fail into an inaudible pad.
       try {
         const resp = await fetch(EXPORT_BGM_URL);
-        if (resp.ok) {
-          const arr = await resp.arrayBuffer();
-          this.bgmBuffer = await this.audioCtx.decodeAudioData(arr);
+        const ctype = resp.headers.get('content-type') ?? '';
+        if (!resp.ok || ctype.includes('text/html')) {
+          throw new Error(`BGM fetch failed: HTTP ${resp.status} ${ctype}`);
         }
-      } catch {
+        const arr = await resp.arrayBuffer();
+        if (arr.byteLength < 100000) {
+          throw new Error(`BGM file too small: ${arr.byteLength} bytes`);
+        }
+        const byteLen = arr.byteLength;
+        this.bgmBuffer = await this.audioCtx.decodeAudioData(arr);
+        console.log('[export] BGM loaded:', EXPORT_BGM_URL, byteLen, 'bytes');
+      } catch (err) {
         this.bgmBuffer = null;
+        console.error('[export] BGM NOT loaded, falling back to synth pad:', err);
+        onWarning?.(
+          'BGM 曲目未加载，导出将只有合成垫乐。请确认已联网并重启 npm run dev（会自动下载），或手动运行 node scripts/fetch-bgm.mjs'
+        );
       }
     }
 
@@ -418,7 +432,7 @@ export class StudioVideoExporter {
     // (-20dB) puts the BGM ~12dB under the narration — present, not competing.
     // 2s fade-in under the welcome line; stop() fades it out via bgmGain.
     master.gain.setValueAtTime(0.0001, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(0.1, ctx.currentTime + 2);
+    master.gain.linearRampToValueAtTime(0.16, ctx.currentTime + 2);
     master.connect(this.audioDest);
     this.bgmGain = master;
 
@@ -466,7 +480,7 @@ export class StudioVideoExporter {
         osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
         osc.frequency.value = freq;
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.18 / notes.length, now + 0.45);
+        g.gain.linearRampToValueAtTime(0.3 / notes.length, now + 0.45);
         // Sustain at 0.012 instead of decaying to silence, so the bed stays
         // present between chord changes (simulated RMS ~-33dBFS vs narration
         // RMS ~-23dBFS).

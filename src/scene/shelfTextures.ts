@@ -549,7 +549,7 @@ export function createVinylDiscTexture(
     ctx.fillText(catalogNo, cx, cy + 120);
   }
 
-  for (let r = 92; r < discR - 4; r += 4.2) {
+  for (let r = 150; r < discR - 4; r += 6) {
     const isBandGap = Math.abs(r - 220) < 3.5 || Math.abs(r - 340) < 3.5 || Math.abs(r - 442) < 3.5;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -586,22 +586,22 @@ export function createVinylDiscTexture(
   ctx.fillStyle = 'rgba(18, 17, 16, 0.34)';
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255, 250, 240, 0.42)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255, 250, 240, 0.22)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(cx, cy, 76, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.arc(cx, cy, 52, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.beginPath();
   ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(225, 224, 220, 0.65)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(225, 224, 220, 0.35)';
+  ctx.lineWidth = 6;
   ctx.stroke();
 
   ctx.restore();

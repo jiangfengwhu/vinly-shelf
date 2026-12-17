@@ -382,6 +382,11 @@ export default function App() {
         BOOK_RECORDS[0].id,
         () => {
           setIsExporting1080p(false);
+        },
+        60,
+        (msg) => {
+          console.warn('[export]', msg);
+          window.alert(msg);
         }
       );
       void startPlayback(BOOK_RECORDS[0], 0);

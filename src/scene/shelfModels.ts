@@ -391,7 +391,7 @@ export function buildTurntable(maxAnisotropy = 8): TurntableRig {
     new THREE.CylinderGeometry(0.0095, 0.0115, 0.0032, 22),
     satinAluMat
   );
-  spindleCollar.position.y = 0.0132;
+  spindleCollar.position.y = 0.0102; // top stays below disc underside; poking through disc top caused center z-fight flicker
   platter.add(spindleCollar);
 
   const spindle = new THREE.Mesh(

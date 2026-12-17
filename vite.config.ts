@@ -9,6 +9,37 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Export BGM mp3 is not committed (text-only push tooling). On dev,
+      // auto-download it server-side the first time the exporter asks for
+      // it, so `git pull && npm run dev` just works — no manual fetch step.
+      {
+        name: 'ensure-export-bgm',
+        apply: 'serve',
+        configureServer(server) {
+          const bgmPath = path.resolve(__dirname, 'public/audio/bgm-backed-vibes-clean.mp3');
+          const bgmSrc =
+            'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Backed%20Vibes%20Clean.mp3';
+          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', async (_req, res, next) => {
+            try {
+              if (!fs.existsSync(bgmPath) || fs.statSync(bgmPath).size < 100000) {
+                console.log('[bgm] downloading export BGM track...');
+                const resp = await fetch(bgmSrc);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const buf = Buffer.from(await resp.arrayBuffer());
+                fs.mkdirSync(path.dirname(bgmPath), {recursive: true});
+                fs.writeFileSync(bgmPath, buf);
+                console.log(`[bgm] saved ${(buf.length / 1024 / 1024).toFixed(1)} MB to public/audio/`);
+              }
+              res.setHeader('Content-Type', 'audio/mpeg');
+              fs.createReadStream(bgmPath).pipe(res);
+            } catch (err) {
+              console.error('[bgm] auto-download failed:', err);
+              next();
+            }
+          });
+        },
+      },
+
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
