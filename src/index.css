@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-serif: "Noto Serif SC", "Cormorant Garamond", Georgia, serif;
+    --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Realistic vinyl record concentric micro-grooves & specular sheen */
+.vinyl-grooves {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0%, transparent 33%, rgba(255, 255, 255, 0.04) 33.4%, transparent 34%),
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      #141414 0px,
+      #141414 2px,
+      #1c1c1c 2.6px,
+      #121212 3.4px
+    );
+}
+
+.vinyl-sheen {
+  background: conic-gradient(
+    from 18deg at 50% 50%,
+    rgba(255, 255, 255, 0.0) 0deg,
+    rgba(255, 245, 230, 0.14) 24deg,
+    rgba(255, 255, 255, 0.0) 56deg,
+    rgba(255, 255, 255, 0.0) 172deg,
+    rgba(255, 242, 224, 0.11) 204deg,
+    rgba(255, 255, 255, 0.0) 240deg,
+    rgba(255, 255, 255, 0.0) 360deg
+  );
+}
+
+/* Subtle paper & analog film noise overlay */
+.analog-grain {
+  background-image: radial-gradient(rgba(255, 244, 224, 0.04) 1px, transparent 0);
+  background-size: 3px 3px;
+}
+
+/* Dieter Rams / Braun inspired matte plinth surface */
+.plinth-matte {
+  background: linear-gradient(145deg, #f0eee8 0%, #e5e2da 55%, #dcd8ce 100%);
+  box-shadow:
+    0 24px 54px -18px rgba(0, 0, 0, 0.65),
+    0 2px 6px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.08);
+}
+
+.plinth-matte-light {
+  background: linear-gradient(145deg, #f7f5f0 0%, #ece9e1 55%, #e2ded4 100%);
+  box-shadow:
+    0 24px 48px -18px rgba(34, 28, 20, 0.22),
+    0 2px 6px rgba(34, 28, 20, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.05);
+}
+
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-vinyl-spin {
+  animation: vinyl-spin 1.8s linear infinite;
+}
+
+.animate-vinyl-paused {
+  animation: vinyl-spin 1.8s linear infinite;
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vinyl-spin,
+  .animate-vinyl-paused {
+    animation: none !important;
+  }
+}
+
+/* Custom slim scrollbar for notes/chapters panel */
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(168, 162, 152, 0.25);
+  border-radius: 999px;
+}

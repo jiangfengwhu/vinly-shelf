@@ -1,0 +1,6 @@
+{
+  "name": "黑胶书房 · Vinyl Shelf",
+  "description": "复古黑胶唱片机书籍解说应用，结合唱片入盘动效、OrbitList 轨道字幕与精选 YouTube Music 背景乐，带来沉浸式听书体验。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

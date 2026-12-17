@@ -1,0 +1,139 @@
+import type { SubtitleCue, StagePhase } from '../types/books';
+
+export interface ChapterSummary {
+  chapter: string;
+  firstCueIndex: number;
+  startTime: number;
+  cueCount: number;
+}
+
+export interface OrbitPlacement {
+  offset: number;
+  angleDeg: number;
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+  isActive: boolean;
+  isVisible: boolean;
+}
+
+/**
+ * Finds the active subtitle cue index for a given playback time in seconds.
+ */
+export function findActiveCueIndex(cues: readonly SubtitleCue[], currentTime: number): number {
+  if (cues.length === 0) return 0;
+  const clamped = Math.max(0, Number.isFinite(currentTime) ? currentTime : 0);
+
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i];
+    if (clamped >= cue.startTime && clamped < cue.endTime) {
+      return i;
+    }
+  }
+
+  if (clamped >= cues[cues.length - 1].startTime) {
+    return cues.length - 1;
+  }
+  return 0;
+}
+
+/**
+ * Formats seconds into MM:SS tabular timecode.
+ */
+export function formatTimecode(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '00:00';
+  const totalSec = Math.floor(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Computes orbital arc coordinates and visual falloff for each item in OrbitList.
+ * Items curve around a virtual circle centered to the left of the reading track.
+ */
+export function computeOrbitPlacement(
+  index: number,
+  activeIndex: number,
+  radius: number,
+  stepAngleDeg = 18,
+  visibleSpan = 3
+): OrbitPlacement {
+  const offset = index - activeIndex;
+  const absOffset = Math.abs(offset);
+  const isVisible = absOffset <= visibleSpan + 1;
+
+  // Clamp angle subtly beyond visible range so items enter/exit gracefully along the arc
+  const clampedOffset = Math.max(-(visibleSpan + 1.5), Math.min(visibleSpan + 1.5, offset));
+  const angleDeg = clampedOffset * stepAngleDeg;
+  const rad = (angleDeg * Math.PI) / 180;
+
+  // Center of the orbit sits to the left; at angle 0 the item is at rightmost apex (x = 0, y = 0)
+  // Moving away from 0 curves gracefully inward to the left (negative x) and vertically (y)
+  const x = (Math.cos(rad) - 1) * radius;
+  const y = Math.sin(rad) * radius;
+
+  const scale = Math.max(0.76, 1 - absOffset * 0.075);
+  let opacity = 0;
+  if (absOffset === 0) opacity = 1;
+  else if (absOffset === 1) opacity = 0.62;
+  else if (absOffset === 2) opacity = 0.34;
+  else if (absOffset === 3) opacity = 0.16;
+
+  return {
+    offset,
+    angleDeg,
+    x: Number(x.toFixed(2)),
+    y: Number(y.toFixed(2)),
+    scale: Number(scale.toFixed(3)),
+    opacity: Number(opacity.toFixed(3)),
+    isActive: offset === 0,
+    isVisible,
+  };
+}
+
+/**
+ * Computes the physical turntable tonearm angle in degrees.
+ * 0 deg = resting parked on cradle; 21 deg = outer LP groove; 36 deg = inner run-out groove.
+ */
+export function computeTonearmAngle(
+  stagePhase: StagePhase,
+  isPlaying: boolean,
+  progress: number
+): number {
+  if (stagePhase === 'shelf') return 0;
+  if (stagePhase === 'inserting') return 6;
+  if (!isPlaying) return 8;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  return Number((21 + clamped * 15).toFixed(2));
+}
+
+/**
+ * Groups subtitle cues into distinct chapter markers for quick navigation.
+ */
+export function getChaptersFromCues(cues: readonly SubtitleCue[]): ChapterSummary[] {
+  const map = new Map<string, ChapterSummary>();
+  cues.forEach((cue, idx) => {
+    const existing = map.get(cue.chapter);
+    if (!existing) {
+      map.set(cue.chapter, {
+        chapter: cue.chapter,
+        firstCueIndex: idx,
+        startTime: cue.startTime,
+        cueCount: 1,
+      });
+    } else {
+      existing.cueCount += 1;
+    }
+  });
+  return Array.from(map.values());
+}
+
+/**
+ * Clamps an index to [0, length - 1] cleanly.
+ */
+export function clampCueIndex(index: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(total - 1, Math.round(index)));
+}
