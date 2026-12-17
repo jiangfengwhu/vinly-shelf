@@ -353,10 +353,16 @@ export class StudioVideoExporter {
     if (!this.audioCtx || !this.audioDest) return;
     const ctx = this.audioCtx;
     const master = ctx.createGain();
-    master.gain.value = 0.085;
+    // Page BGM is a cross-origin YouTube iframe and cannot be captured into
+    // the export track, so this synth pad is the exported BGM. It used to sit
+    // at gain 0.085 (peak ~-36dBFS, inaudible under narration); 0.65 puts the
+    // pad roughly 18dB under narration peaks — audible, never competing.
+    // Fade in over 2s so it does not start abruptly under the welcome line.
+    master.gain.setValueAtTime(0.0001, ctx.currentTime);
+    master.gain.linearRampToValueAtTime(0.65, ctx.currentTime + 2);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 880;
+    lp.frequency.value = 1600;
     master.connect(lp);
     lp.connect(this.audioDest);
     this.bgmGain = master;
@@ -380,7 +386,10 @@ export class StudioVideoExporter {
         osc.frequency.value = freq;
         g.gain.setValueAtTime(0.0001, now);
         g.gain.linearRampToValueAtTime(0.18 / notes.length, now + 0.45);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 4.3);
+        // Sustain at 0.012 instead of decaying to silence, so the bed stays
+        // present between chord changes (simulated RMS ~-33dBFS vs narration
+        // RMS ~-23dBFS).
+        g.gain.exponentialRampToValueAtTime(0.012, now + 4.3);
         osc.connect(g);
         g.connect(this.bgmGain!);
         osc.start(now);
@@ -447,9 +456,19 @@ export class StudioVideoExporter {
   stop(): void {
     if (!this.isRecording || !this.recorder) return;
     this.isRecording = false;
-    if (this.recorder.state !== 'inactive') {
-      this.recorder.stop();
+    // Fade the BGM bed out instead of cutting it mid-chord.
+    if (this.audioCtx && this.bgmGain) {
+      const now = this.audioCtx.currentTime;
+      this.bgmGain.gain.cancelScheduledValues(now);
+      this.bgmGain.gain.setValueAtTime(this.bgmGain.gain.value, now);
+      this.bgmGain.gain.linearRampToValueAtTime(0.0001, now + 0.55);
     }
+    const recorder = this.recorder;
+    window.setTimeout(() => {
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+    }, 600);
   }
 
   private downloadBlob(blob: Blob): void {
