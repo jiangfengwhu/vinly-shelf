@@ -4,39 +4,53 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// "Backed Vibes (clean)" by Kevin MacLeod (incompetech.com), CC BY 4.0.
+// Stored as base64 parts; concatenated decode must hash to the original mp3.
+function decodeBgmParts(): Buffer {
+  const dir = path.resolve(__dirname, 'src/assets/bgm');
+  const parts = fs
+    .readdirSync(dir)
+    .filter((f) => f.startsWith('bgm-backed-vibes-clean.b64.part-'))
+    .sort();
+  if (parts.length === 0) throw new Error('BGM base64 parts missing in src/assets/bgm/');
+  const b64 = parts.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+  return Buffer.from(b64, 'base64');
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
-      // Export BGM mp3 is not committed (text-only push tooling). On dev,
-      // auto-download it server-side the first time the exporter asks for
-      // it, so `git pull && npm run dev` just works — no manual fetch step.
+      // Export BGM track ships inside the repo as base64 text parts
+      // (src/assets/bgm/*.b64.part-*) because the push tooling is UTF-8
+      // only and corrupts raw binaries. Decode in memory and serve at
+      // /audio/bgm-backed-vibes-clean.mp3 — no download step, works
+      // offline. On build, write the decoded mp3 into dist/audio/.
       {
-        name: 'ensure-export-bgm',
-        apply: 'serve',
+        name: 'in-repo-export-bgm',
         configureServer(server) {
-          const bgmPath = path.resolve(__dirname, 'public/audio/bgm-backed-vibes-clean.mp3');
-          const bgmSrc =
-            'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Backed%20Vibes%20Clean.mp3';
-          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', async (_req, res, next) => {
+          let cached: Buffer | null = null;
+          server.middlewares.use('/audio/bgm-backed-vibes-clean.mp3', (_req, res, next) => {
             try {
-              if (!fs.existsSync(bgmPath) || fs.statSync(bgmPath).size < 100000) {
-                console.log('[bgm] downloading export BGM track...');
-                const resp = await fetch(bgmSrc);
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-                const buf = Buffer.from(await resp.arrayBuffer());
-                fs.mkdirSync(path.dirname(bgmPath), {recursive: true});
-                fs.writeFileSync(bgmPath, buf);
-                console.log(`[bgm] saved ${(buf.length / 1024 / 1024).toFixed(1)} MB to public/audio/`);
-              }
+              if (!cached) cached = decodeBgmParts();
               res.setHeader('Content-Type', 'audio/mpeg');
-              fs.createReadStream(bgmPath).pipe(res);
+              res.setHeader('Content-Length', String(cached.length));
+              res.end(cached);
             } catch (err) {
-              console.error('[bgm] auto-download failed:', err);
+              console.error('[bgm] in-repo decode failed:', err);
               next();
             }
           });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distAudio = path.resolve(__dirname, 'dist/audio');
+          fs.mkdirSync(distAudio, {recursive: true});
+          fs.writeFileSync(
+            path.join(distAudio, 'bgm-backed-vibes-clean.mp3'),
+            decodeBgmParts(),
+          );
         },
       },
 

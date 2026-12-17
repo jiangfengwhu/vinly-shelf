@@ -370,7 +370,7 @@ export class StudioVideoExporter {
         this.bgmBuffer = null;
         console.error('[export] BGM NOT loaded, falling back to synth pad:', err);
         onWarning?.(
-          'BGM 曲目未加载，导出将只有合成垫乐。请确认已联网并重启 npm run dev（会自动下载），或手动运行 node scripts/fetch-bgm.mjs'
+          'BGM 曲目未加载，导出将只有合成垫乐。曲目已随仓库提供（src/assets/bgm/），请确认 git pull 完整后重启 npm run dev'
         );
       }
     }

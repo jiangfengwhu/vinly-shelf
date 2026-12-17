@@ -36,7 +36,7 @@ Demo 陪衬书均为真实畅销书（真实书名/作者/封面，见 `src/data
 
 ## BGM（导出混音）
 
-页面预览的 BGM 是 YouTube iframe（跨域，录不进导出），导出视频混入的是本地真实曲目文件 `public/audio/bgm-backed-vibes-clean.mp3`（循环播放、压在旁白下约 12dB、2 秒淡入、结尾淡出；文件缺失时回退合成垫乐）。**pull 后直接 `npm run dev` 即可，dev 服务器会在导出首次请求时自动下载曲目到 `public/audio/`**（mp3 未进仓库；也可手动 `node scripts/fetch-bgm.mjs`）。BGM 加载失败时导出会弹窗报错，不再静默回退。字幕带卡拉OK变色进度（已念部分变强调色），预览与导出一致。
+页面预览的 BGM 是 YouTube iframe（跨域，录不进导出），导出视频混入的是仓库内真实曲目（循环播放、压在旁白下约 12dB、2 秒淡入、结尾淡出）。曲目以 base64 分片存放在 `src/assets/bgm/`（推送工具只支持 UTF-8 文本、会损坏二进制），vite 插件在内存解码并以 `/audio/bgm-backed-vibes-clean.mp3` 提供，构建时写入 `dist/audio/`。**pull 后直接 `npm run dev` 即可，零下载、零额外步骤。**BGM 加载失败时导出会弹窗报错，不再静默回退。字幕带卡拉OK变色进度（已念部分变强调色），预览与导出一致。
 
 - 曲目：「Backed Vibes (clean)」— Kevin MacLeod (incompetech.com)
 - 授权：Creative Commons Attribution 4.0（CC BY 4.0），可商用，**发布时必须署名**
