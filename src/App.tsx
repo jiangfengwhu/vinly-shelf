@@ -442,13 +442,15 @@ export default function App() {
       renderScale?: number;
       jpegQuality?: number;
       frameEndpoint?: string;
+      width?: number;
+      height?: number;
     }
 
     const win = window as unknown as {
       __shelfExportCtrl?: {
         isSoftwareGl: boolean;
         waitCovers: () => Promise<void>;
-        reset1080p: (bookId?: string, renderScale?: number) => void;
+        reset1080p: (bookId?: string, renderScale?: number, width?: number, height?: number) => void;
         stepFrame: (
           dt: number,
           opts?: {
@@ -511,11 +513,13 @@ export default function App() {
         Promise.race([ctrl.waitCovers(), new Promise((r) => window.setTimeout(r, 4000))]),
       ]);
 
-      ctrl.reset1080p(book.id, renderScale);
+      const outW = Math.max(320, Math.round(cfg.width ?? 1920));
+      const outH = Math.max(320, Math.round(cfg.height ?? 1080));
+      ctrl.reset1080p(book.id, renderScale, outW, outH);
 
       const composite = document.createElement('canvas');
-      composite.width = 1920;
-      composite.height = 1080;
+      composite.width = outW;
+      composite.height = outH;
       const ctx = composite.getContext('2d')!;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -557,7 +561,7 @@ export default function App() {
 
         // During the static initial overview hold (0..0.60s), advance internal clock
         // with skipRender: true and reuse frame 0's JPEG blob (zero wasted GPU/CPU draw!).
-        if (!full3d && t < 0.6 && staticOverviewBlob) {
+        if (!full3d && t < 0.30 && staticOverviewBlob) {
           ctrl.stepFrame(dt, {
             sceneMode: 'intro',
             isPlaying: true,
@@ -575,12 +579,12 @@ export default function App() {
         });
         rendered3dFrames += 1;
 
-        ctx.drawImage(webglCanvas, 0, 0, 1920, 1080);
+        ctx.drawImage(webglCanvas, 0, 0, outW, outH);
         const cueIdx = findActiveCueIndex(book.cues, t);
         overlay.stepAndDraw(
           ctx,
-          1920,
-          1080,
+          outW,
+          outH,
           {
             sceneMode: mode,
             cues: book.cues,
@@ -589,6 +593,9 @@ export default function App() {
             accentColor: book.accentColor,
             isDark: true,
             isPlaying: true,
+            bookTitle: book.title,
+            bookAuthor: book.author,
+            totalDuration: book.totalDuration,
           },
           dt
         );
@@ -611,8 +618,8 @@ export default function App() {
             platterOmega: spec.loopOmegaRadPerSec,
           });
           rendered3dFrames += 1;
-          ctx.drawImage(webglCanvas, 0, 0, 1920, 1080);
-          loopBlobs.push(await canvasToJpegBlob(composite, 0.94));
+          ctx.drawImage(webglCanvas, 0, 0, outW, outH);
+          loopBlobs.push(await canvasToJpegBlob(composite, 0.98));
         }
         capturedLoopFrames = loopBlobs.length;
 
@@ -620,14 +627,14 @@ export default function App() {
           const t = i * dt;
           const loopIdx = (i - introLimit) % capturedLoopFrames;
           const bmp = await createImageBitmap(loopBlobs[loopIdx]);
-          ctx.drawImage(bmp, 0, 0, 1920, 1080);
+          ctx.drawImage(bmp, 0, 0, outW, outH);
           bmp.close();
 
           const cueIdx = findActiveCueIndex(book.cues, t);
           overlay.stepAndDraw(
             ctx,
-            1920,
-            1080,
+            outW,
+            outH,
             {
               sceneMode: 'listening',
               cues: book.cues,
@@ -636,6 +643,9 @@ export default function App() {
               accentColor: book.accentColor,
               isDark: true,
               isPlaying: true,
+              bookTitle: book.title,
+              bookAuthor: book.author,
+              totalDuration: book.totalDuration,
             },
             dt
           );

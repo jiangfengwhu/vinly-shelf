@@ -48,16 +48,12 @@ npm run export:1080p
 - `scripts/export-fast-1080p.mjs`：上述一键极速 1080p 30fps 导出脚本（带完整 BGM + 旁白混音）
 - `render-seg.mjs` / `render-pipe.mjs` / `render-all.sh`：旧版逐帧脚本（`render-pipe.mjs` 已补齐 BGM 混音）
 
-## BGM（预览与导出完全一致）
+## BGM
 
-页面正常播放、网页录制导出、命令行极速导出均统一使用同一首本地舒缓爵士钢琴曲（75 BPM，温暖低保真读书书房氛围，`/audio/bgm-smooth-lovin.mp3`），彻底消除预览与录制音轨不一致的问题。曲目以 base64 分片存放在 `src/assets/bgm/`，vite 插件在内存解码并提供服务，构建时自动写入 `dist/audio/`。**pull 后直接 `npm run dev` 即可，零下载、零额外步骤。**
+导出与命令行极速导出优先使用用户自备曲目 `bgm-calm-night.mp3`（2026-12-18 用户提供，授权信息以用户为准）。曲目以 base64 分片存放在 `src/assets/bgm/bgm-calm-night.b64.part-*`，vite 插件在内存解码并以 `/audio/bgm-calm-night.mp3` 提供服务，构建时自动写入 `dist/audio/`；`public/audio/bgm-calm-night.mp3` 存在时命令行导出直接用该文件。**pull 后直接 `npm run dev` 即可，零下载、零额外步骤。**
 
-- 曲目：「Smooth Lovin」— Kevin MacLeod (incompetech.com)
-- 授权：Creative Commons Attribution 4.0（CC BY 4.0），可商用，**发布时必须署名**
-- 发布简介署名文案（直接粘贴）：
+## 3:4 竖版导出（2026-12-18）
 
-  ```
-  BGM: "Smooth Lovin" Kevin MacLeod (incompetech.com)
-  Licensed under Creative Commons: By Attribution 4.0 License
-  http://creativecommons.org/licenses/by/4.0/
-  ```
+```bash
+npm run export:1080p -- --aspect=3:4   # 1440x1920，100% 3D 渲染
+```

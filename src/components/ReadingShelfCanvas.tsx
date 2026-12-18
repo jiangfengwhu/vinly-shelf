@@ -541,6 +541,8 @@ export function ReadingShelfCanvas({
       seatSlotOnPlatterImmediate(featuredSlot);
     }
 
+    let exportAspect = 16 / 9;
+
     function updateRendererSize(force1080p: boolean) {
       if (!mountRef.current) return;
       if (force1080p) {
@@ -869,7 +871,7 @@ export function ReadingShelfCanvas({
       const effIsPlaying = opts?.isPlaying ?? cur.isPlaying;
       const effProgress = opts?.progress ?? cur.progress;
       const effExporting = opts?.force1080p ?? cur.isExporting1080p;
-      const omega = opts?.platterOmega ?? 2.6 * cur.playbackRate;
+      const omega = opts?.platterOmega ?? 1.05 * cur.playbackRate;
       const isDarkRoom = cur.lampMode === 'dark';
 
       // 1. Damp studio atmosphere & Akari warm lantern glow
@@ -918,7 +920,14 @@ export function ReadingShelfCanvas({
         }
 
         if (introStep === 'hover-sweep') {
-          hoveredSlot = introElapsed < 1.05 ? vinylSlots[FEATURED_SLOT_INDICES[1]] : featuredSlot;
+          const fi = vinylSlots.indexOf(featuredSlot);
+          const seqIndices =
+            fi >= 3
+              ? [fi - 3, fi - 2, fi - 1, fi]
+              : [fi + 3, fi + 2, fi + 1, fi];
+          const sweepT = Math.max(0, Math.min(0.9999, (introElapsed - 0.35) / (2.05 - 0.35)));
+          const stepIdx = Math.min(3, Math.floor(sweepT * 4));
+          hoveredSlot = vinylSlots[seqIndices[stepIdx]] ?? featuredSlot;
         } else if (introStep === 'select-pull') {
           hoveredSlot = featuredSlot;
           selectedSlot = featuredSlot;
@@ -972,8 +981,8 @@ export function ReadingShelfCanvas({
           targetYawWhenClear = -0.54;
           targetPeek = slot.mode === 'sleeve' && slot.sleeveZ > 0.34 ? -0.115 : 0;
         } else if (isHovered) {
-          targetZ = slot.baseZ + 0.075;
-          targetY = slot.baseY + 0.008;
+          targetZ = slot.baseZ + 0.22;
+          targetY = slot.baseY + 0.024;
           targetYawWhenClear = 0;
           targetPeek = 0;
         }
@@ -981,8 +990,9 @@ export function ReadingShelfCanvas({
         const waitingToStraighten = !isSelected && Math.abs(slot.sleeveRotY) > 0.08;
         const effectiveTargetZ = waitingToStraighten ? Math.max(targetZ, 0.34) : targetZ;
 
-        slot.sleeveZ = THREE.MathUtils.damp(slot.sleeveZ, effectiveTargetZ, 8.5, dt);
-        slot.sleeveY = THREE.MathUtils.damp(slot.sleeveY, targetY, 8.5, dt);
+        const moveDamp = isHovered ? 13.5 : 9.5;
+        slot.sleeveZ = THREE.MathUtils.damp(slot.sleeveZ, effectiveTargetZ, moveDamp, dt);
+        slot.sleeveY = THREE.MathUtils.damp(slot.sleeveY, targetY, moveDamp, dt);
 
         const safeTargetRot = computeSafeSleeveRotation(slot.sleeveZ, targetYawWhenClear);
         slot.sleeveRotY = THREE.MathUtils.damp(slot.sleeveRotY, safeTargetRot, 9.5, dt);
@@ -1066,7 +1076,7 @@ export function ReadingShelfCanvas({
 
       // 5. Smooth 3D Camera Dolly / Push-In
       const activeAspect = effExporting
-        ? 16 / 9
+        ? exportAspect
         : (mountRef.current?.clientWidth || window.innerWidth) /
           Math.max(1, mountRef.current?.clientHeight || window.innerHeight);
 
@@ -1119,7 +1129,7 @@ export function ReadingShelfCanvas({
         __shelfExportCtrl?: {
           isSoftwareGl: boolean;
           waitCovers: () => Promise<void>;
-          reset1080p: (bookId?: string, renderScale?: number) => void;
+          reset1080p: (bookId?: string, renderScale?: number, width?: number, height?: number) => void;
           stepFrame: (dt: number, opts?: DeterministicStepOpts) => HTMLCanvasElement;
           getCanvas: () => HTMLCanvasElement;
         };
@@ -1128,13 +1138,14 @@ export function ReadingShelfCanvas({
       win.__shelfExportCtrl = {
         isSoftwareGl,
         waitCovers: () => coversReadyPromise,
-        reset1080p: (bookId?: string, renderScale = 1) => {
+        reset1080p: (bookId?: string, renderScale = 1, width = 1920, height = 1080) => {
           const safeScale = Math.max(0.5, Math.min(1, Number.isFinite(renderScale) ? renderScale : 1));
-          const rw = Math.round(1920 * safeScale);
-          const rh = Math.round(1080 * safeScale);
+          const rw = Math.round(width * safeScale);
+          const rh = Math.round(height * safeScale);
           renderer.setPixelRatio(1);
+          exportAspect = width / height;
           renderer.setSize(rw, rh, false);
-          camera.aspect = 16 / 9;
+          camera.aspect = exportAspect;
           camera.updateProjectionMatrix();
 
           featuredSlot = getFeaturedSlot(bookId);
@@ -1159,11 +1170,11 @@ export function ReadingShelfCanvas({
           introFinishedDispatched = false;
           tonearmYaw = 0;
           turntableRig.tonearmPivot.rotation.y = 0;
-          const pose = computeShelfCameraPose(16 / 9);
+          const pose = computeShelfCameraPose(exportAspect);
           camera.position.set(...pose.pos);
           _camLookCurrent.set(...pose.target);
           camera.fov = pose.fov;
-          camera.aspect = 16 / 9;
+          camera.aspect = exportAspect;
           camera.updateProjectionMatrix();
           camera.lookAt(_camLookCurrent);
           renderer.render(scene, camera);

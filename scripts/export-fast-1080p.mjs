@@ -71,7 +71,10 @@ function parseArgs(argv) {
     software: false,
     rebuild: false,
     renderScale: 0,
-    jpegQuality: 0.93,
+    jpegQuality: 0.97,
+    aspect: '16:9',
+    width: 1920,
+    height: 1080,
   };
   for (const arg of argv.slice(2)) {
     if (arg === '--full-3d') opts.full3d = true;
@@ -84,9 +87,19 @@ function parseArgs(argv) {
     else if (arg.startsWith('--duration=')) opts.duration = Math.max(0, Number(arg.slice(11)) || 0);
     else if (arg.startsWith('--3d-scale=')) opts.renderScale = Math.max(0.5, Math.min(1, Number(arg.slice(11)) || 0));
     else if (arg.startsWith('--quality=')) opts.jpegQuality = Math.max(0.7, Math.min(0.99, Number(arg.slice(10)) || 0.93));
+    else if (arg.startsWith('--aspect=')) opts.aspect = arg.slice(9);
+  }
+  if (opts.aspect === '3:4' || opts.aspect === '3x4') {
+    opts.width = 1440;
+    opts.height = 1920;
+    if (!opts.renderScale) opts.renderScale = 1.0;
+  } else if (opts.aspect === '9:16' || opts.aspect === '9x16') {
+    opts.width = 1080;
+    opts.height = 1920;
   }
   if (!opts.out) {
-    opts.out = path.join(ROOT, 'exports', `${opts.book}-1080p-${opts.fps}fps.mp4`);
+    const tag = opts.width === 1920 && opts.height === 1080 ? '1080p' : `${opts.width}x${opts.height}`;
+    opts.out = path.join(ROOT, 'exports', `${opts.book}-${tag}-${opts.fps}fps.mp4`);
   } else if (!path.isAbsolute(opts.out)) {
     opts.out = path.resolve(process.cwd(), opts.out);
   }
@@ -167,6 +180,10 @@ function findChromeExecutable() {
 }
 
 function ensureBgmFile() {
+  const calmNightPath = path.join(ROOT, 'public/audio/bgm-calm-night.mp3');
+  if (fs.existsSync(calmNightPath) && fs.statSync(calmNightPath).size > 100_000) {
+    return calmNightPath;
+  }
   const targetPath = path.join(ROOT, 'public/audio/bgm-smooth-lovin.mp3');
   if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 100_000) {
     return targetPath;
@@ -253,7 +270,7 @@ function probeBestVideoEncoder() {
 
   return {
     name: 'libx264 (veryfast)',
-    args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-threads', '0'],
+    args: ['-c:v', 'libx264', '-preset', 'fast', '-crf', '16', '-pix_fmt', 'yuv420p', '-threads', '0'],
   };
 }
 
@@ -304,7 +321,7 @@ async function main() {
 
   console.log('====================================================');
   console.log(` 书目:     ${opts.book}`);
-  console.log(` 分辨率:   1920x1080 @ ${opts.fps}fps (${targetDuration.toFixed(2)}s)`);
+  console.log(` 分辨率:   ${opts.width}x${opts.height} (${opts.aspect}) @ ${opts.fps}fps (${targetDuration.toFixed(2)}s)`);
   console.log(` 编码器:   ${encoder.name}`);
   console.log(` 模式:     ${opts.full3d ? '全帧 3D 渲染' : '极速循环渲染 (318 帧 3D + 2D 实时字幕合成)'}`);
   console.log(` 音频混音: 旁白 100% + BGM ${Math.round(opts.bgm * 100)}% (Smooth Lovin 舒缓爵士钢琴 / 1.4s 淡入 / 1.5s 淡出)`);
@@ -449,7 +466,7 @@ async function main() {
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--autoplay-policy=no-user-gesture-required',
-    '--window-size=1920,1080',
+    `--window-size=${opts.width},${opts.height}`,
     '--hide-scrollbars',
     ...(useSoftwareGl
       ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
@@ -465,7 +482,7 @@ async function main() {
       args: launchArgs,
     });
     const page = await browser.newPage();
-    await page.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+    await page.setViewport({ width: opts.width, height: opts.height, deviceScaleFactor: 1 });
     page.on('pageerror', (e) => console.error('\n[pageerror]', e.message));
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -483,6 +500,8 @@ async function main() {
         renderScale: opts.renderScale,
         jpegQuality: opts.jpegQuality,
         frameEndpoint: '/__frame',
+        width: opts.width,
+        height: opts.height,
       }
     );
 

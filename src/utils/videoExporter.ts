@@ -7,7 +7,7 @@ import { computeOrbitPlacement, cueKaraokeProgress, formatTimecode } from './pla
  * "Smooth Lovin" by Kevin MacLeod (incompetech.com), CC BY 4.0 — 75 BPM cozy jazz
  * piano, soft guitar & upright bass, pre-mastered for warm bookstore ambience.
  */
-export const EXPORT_BGM_URL = '/audio/bgm-smooth-lovin.mp3';
+export const EXPORT_BGM_URL = '/audio/bgm-calm-night.mp3';
 
 /**
  * Natural BGM linear gain shared identically between normal playback and video export.
@@ -28,7 +28,7 @@ export function preloadExportBgm(): Promise<ArrayBuffer | null> {
   if (bgmPreloadPromise) return bgmPreloadPromise;
 
   bgmPreloadPromise = (async () => {
-    const urls = [EXPORT_BGM_URL, './audio/bgm-smooth-lovin.mp3'];
+    const urls = [EXPORT_BGM_URL, './audio/bgm-calm-night.mp3'];
     for (const url of urls) {
       try {
         const resp = await fetch(url, { cache: 'force-cache' });
@@ -73,7 +73,7 @@ export function computeTurntableLoopSpec(
   const introFrames = Math.min(totalFrames, Math.max(1, Math.round(introSettleSec * safeFps)));
   // Natural platter speed is 2.6 rad/s (1 revolution = 2*PI / 2.6 ≈ 2.4166s).
   // Rounding to integer frames (~72 frames at 30fps = 2.40s) gives a 0.0000 rad seam.
-  const loopFrames = Math.max(12, Math.round(((Math.PI * 2) / 2.6) * safeFps));
+  const loopFrames = Math.max(12, Math.round(((Math.PI * 2) / 1.05) * safeFps));
   const loopOmegaRadPerSec = (Math.PI * 2) / (loopFrames / safeFps);
   return {
     fps: safeFps,
@@ -92,6 +92,9 @@ export interface ExportFrameState {
   accentColor: string;
   isDark: boolean;
   isPlaying: boolean;
+  bookTitle?: string;
+  bookAuthor?: string;
+  totalDuration?: number;
 }
 
 export function selectBestExportMimeType(): { mimeType: string; extension: string } {
@@ -128,9 +131,31 @@ export function drawOrbitListToCanvas(
   fadeAlpha: number,
   accentColor: string,
   isDark: boolean,
-  isPlaying: boolean
+  isPlaying: boolean,
+  meta?: { bookTitle?: string; bookAuthor?: string; totalDuration?: number }
 ) {
   if (fadeAlpha <= 0.01 || cues.length === 0) return;
+
+  const isPortrait = height > width;
+
+  if (isPortrait) {
+    drawPortraitOrbitListToCanvas(
+      ctx,
+      width,
+      height,
+      cues,
+      smoothIndex,
+      activeCueIndex,
+      currentTime,
+      needleLeanDeg,
+      fadeAlpha,
+      accentColor,
+      isDark,
+      isPlaying,
+      meta
+    );
+    return;
+  }
 
   const panelLeft = Math.round(width * 0.515);
   const panelWidth = width - panelLeft - 72;
@@ -280,23 +305,23 @@ export function drawOrbitListToCanvas(
           if (remaining <= 0) return;
           const chars = [...line];
           const lineY = startY + li * lineHeight;
-          let cx = 44;
-          for (const ch of chars) {
-            if (remaining <= 0) break;
-            const w = ctx.measureText(ch).width;
-            if (remaining >= 1) {
-              ctx.fillText(ch, cx, lineY);
-            } else {
-              ctx.save();
-              ctx.beginPath();
-              ctx.rect(cx, lineY - 4, w * remaining, lineHeight + 8);
-              ctx.clip();
-              ctx.fillText(ch, cx, lineY);
-              ctx.restore();
-            }
-            cx += w;
-            remaining -= 1;
+          if (remaining >= chars.length) {
+            ctx.fillText(line, 44, lineY);
+          } else {
+            const fullCount = Math.floor(remaining);
+            const frac = remaining - fullCount;
+            const prevW =
+              fullCount > 0 ? ctx.measureText(chars.slice(0, fullCount).join('')).width : 0;
+            const nextW = ctx.measureText(chars.slice(0, fullCount + 1).join('')).width;
+            const clipW = prevW + (nextW - prevW) * frac;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(44, lineY - 6, clipW, lineHeight + 12);
+            ctx.clip();
+            ctx.fillText(line, 44, lineY);
+            ctx.restore();
           }
+          remaining -= chars.length;
         });
       }
     }
@@ -319,25 +344,322 @@ export function drawOrbitListToCanvas(
   ctx.restore();
 }
 
+
+function drawPortraitOrbitListToCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cues: SubtitleCue[],
+  smoothIndex: number,
+  activeCueIndex: number,
+  currentTime: number,
+  needleLeanDeg: number,
+  fadeAlpha: number,
+  accentColor: string,
+  isDark: boolean,
+  isPlaying: boolean,
+  meta?: { bookTitle?: string; bookAuthor?: string; totalDuration?: number }
+) {
+  const s = width / 1080; // scale factor (1.0 at 1080x1440, 1.333 at 1440x1920 2K)
+  ctx.save();
+  ctx.globalAlpha = fadeAlpha;
+
+  // 1. Soft vertical darkroom backdrop gradient bridging upper 3D turntable & spacious lower subtitle stage
+  const bgGrad = ctx.createLinearGradient(0, height * 0.42, 0, height * 0.66);
+  if (isDark) {
+    bgGrad.addColorStop(0, 'rgba(19, 19, 20, 0)');
+    bgGrad.addColorStop(0.5, 'rgba(19, 19, 20, 0.82)');
+    bgGrad.addColorStop(1, 'rgba(19, 19, 20, 0.97)');
+  } else {
+    bgGrad.addColorStop(0, 'rgba(245, 241, 232, 0)');
+    bgGrad.addColorStop(0.5, 'rgba(245, 241, 232, 0.86)');
+    bgGrad.addColorStop(1, 'rgba(245, 241, 232, 0.98)');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, height * 0.42, width, height * 0.58);
+
+  // Subtle top vignette for crisp editorial header readability
+  const topH = Math.round(140 * s);
+  const topGrad = ctx.createLinearGradient(0, 0, 0, topH);
+  topGrad.addColorStop(0, isDark ? 'rgba(14, 14, 15, 0.72)' : 'rgba(245, 241, 232, 0.72)');
+  topGrad.addColorStop(1, 'rgba(14, 14, 15, 0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, width, topH);
+
+  // 2. Editorial Magazine Header (top bar)
+  const padX = Math.round(64 * s);
+  const headerY = Math.round(48 * s);
+  ctx.textBaseline = 'middle';
+  ctx.font = `500 ${Math.round(15 * s)}px "IBM Plex Mono", monospace`;
+  ctx.fillStyle = accentColor;
+  ctx.fillText('SIDE A  ·  VINYL SHELF', padX, headerY);
+
+  if (meta?.bookTitle) {
+    const rightLabel = meta.bookAuthor
+      ? `《${meta.bookTitle}》 · ${meta.bookAuthor}`
+      : `《${meta.bookTitle}》`;
+    ctx.font = `500 ${Math.round(17 * s)}px "Noto Serif SC", Georgia, serif`;
+    ctx.fillStyle = isDark ? 'rgba(246, 239, 226, 0.84)' : 'rgba(31, 28, 24, 0.84)';
+    const rw = ctx.measureText(rightLabel).width;
+    ctx.fillText(rightLabel, width - padX - rw, headerY);
+  }
+
+  // Hairline rule under header
+  ctx.strokeStyle = isDark ? 'rgba(245, 236, 220, 0.12)' : 'rgba(42, 36, 28, 0.12)';
+  ctx.lineWidth = Math.max(1, 1 * s);
+  ctx.beginPath();
+  ctx.moveTo(padX, headerY + Math.round(24 * s));
+  ctx.lineTo(width - padX, headerY + Math.round(24 * s));
+  ctx.stroke();
+
+  // 3. Spacious Lower Orbital Tuning Stage (airy vertical rhythm)
+  const stageTop = Math.round(height * 0.50);
+  const stageBottom = height - Math.round(92 * s);
+  const stageHeight = stageBottom - stageTop;
+  const centerY = Math.round(stageTop + stageHeight * 0.48);
+  const radius = Math.round(370 * s);
+  const stepAngle = 22.5; // wider angular separation so prev/active/next cues breathe generously
+  const dialX = Math.round(46 * s);
+  const arcCx = dialX - radius + Math.round(48 * s);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, stageTop, width, stageHeight);
+  ctx.clip();
+
+  // Calibrated circular tuning arcs
+  ctx.strokeStyle = isDark ? 'rgba(245, 236, 220, 0.13)' : 'rgba(42, 36, 28, 0.15)';
+  ctx.lineWidth = 1.4 * s;
+  ctx.setLineDash([3 * s, 7 * s]);
+  ctx.beginPath();
+  ctx.arc(arcCx, centerY, radius, -0.76, 0.76);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = isDark ? 'rgba(245, 236, 220, 0.055)' : 'rgba(42, 36, 28, 0.075)';
+  ctx.lineWidth = 1.1 * s;
+  ctx.beginPath();
+  ctx.arc(arcCx, centerY, radius - 18 * s, -0.76, 0.76);
+  ctx.stroke();
+
+  // Rotating ticks
+  for (let step = -10; step <= 10; step++) {
+    const deg = step * 5.6 - (smoothIndex % 1) * 5.6;
+    const rad = (deg * Math.PI) / 180;
+    const isMajor = step % 3 === 0;
+    const innerR = radius - (isMajor ? 13 * s : 6 * s);
+    const x1 = arcCx + Math.cos(rad) * innerR;
+    const y1 = centerY + Math.sin(rad) * innerR;
+    const x2 = arcCx + Math.cos(rad) * radius;
+    const y2 = centerY + Math.sin(rad) * radius;
+    const alpha = Math.max(0.08, 1 - Math.abs(step) / 11);
+
+    ctx.strokeStyle =
+      step === 0
+        ? accentColor
+        : isDark
+          ? `rgba(240, 230, 212, ${alpha * 0.36})`
+          : `rgba(42, 36, 28, ${alpha * 0.34})`;
+    ctx.lineWidth = (isMajor ? 2 : 1.15) * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  // Focal pointer needle
+  ctx.save();
+  ctx.translate(dialX + 18 * s, centerY);
+  ctx.rotate((needleLeanDeg * Math.PI) / 180);
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.5 * s, 0, Math.PI * 2);
+  ctx.lineWidth = 2.2 * s;
+  ctx.strokeStyle = accentColor;
+  ctx.stroke();
+  if (isPlaying) {
+    ctx.fillStyle = accentColor;
+    ctx.fill();
+  }
+  const needleGrad = ctx.createLinearGradient(8 * s, 0, 48 * s, 0);
+  needleGrad.addColorStop(0, accentColor);
+  needleGrad.addColorStop(1, 'rgba(217, 164, 91, 0.10)');
+  ctx.strokeStyle = needleGrad;
+  ctx.lineWidth = 2.2 * s;
+  ctx.beginPath();
+  ctx.moveTo(8 * s, 0);
+  ctx.lineTo(48 * s, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Orbiting Chinese Subtitle Cues (generous margins & line-height)
+  const textStartX = Math.round(146 * s);
+  const rightMargin = Math.round(82 * s);
+  const numGap = Math.round(46 * s);
+  const maxTextW = width - textStartX - rightMargin;
+
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i];
+    const placement = computeOrbitPlacement(i, smoothIndex, radius, stepAngle, 2);
+    if (!placement.isVisible) continue;
+
+    const isActive = i === activeCueIndex;
+    const offset = i - smoothIndex;
+    // Extra vertical cushion around the active cue so surrounding lines never crowd it
+    const extraPush = Math.abs(offset) > 0.05 ? Math.sign(offset) * Math.min(1, Math.abs(offset)) * (26 * s) : 0;
+    const y = centerY + placement.y * 1.18 + extraPush;
+    const x = textStartX + placement.x * 0.65;
+
+    const distFromCenter = Math.abs(y - centerY) / (stageHeight * 0.5);
+    const maskAlpha = Math.max(0, Math.min(1, 1 - Math.max(0, distFromCenter - 0.50) * 2.15));
+    const itemAlpha = placement.opacity * maskAlpha * fadeAlpha;
+    if (itemAlpha <= 0.02) continue;
+
+    ctx.save();
+    ctx.globalAlpha = itemAlpha;
+    ctx.translate(x, y);
+    ctx.scale(placement.scale, placement.scale);
+
+    // Cue numeral
+    ctx.font = `500 ${Math.round(16 * s)}px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = isActive
+      ? accentColor
+      : isDark
+        ? 'rgba(168, 162, 158, 0.62)'
+        : 'rgba(120, 113, 108, 0.62)';
+    ctx.textBaseline = 'top';
+
+    const fontSize = Math.round((isActive ? 33 : 21) * s);
+    const lineHeight = Math.round((isActive ? 52 : 33) * s);
+    ctx.font = `${isActive ? 600 : 500} ${fontSize}px "Noto Serif SC", Georgia, serif`;
+
+    const lines = wrapCjkText(ctx, cue.text, maxTextW - numGap);
+    const blockH = lines.length * lineHeight;
+    const startY = -blockH / 2 - (isActive ? Math.round(14 * s) : 0);
+
+    // Draw numeral aligned neatly with the first line of text
+    ctx.save();
+    ctx.font = `500 ${Math.round(16 * s)}px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = isActive
+      ? accentColor
+      : isDark
+        ? 'rgba(168, 162, 158, 0.62)'
+        : 'rgba(120, 113, 108, 0.62)';
+    ctx.fillText(String(i + 1).padStart(2, '0'), 0, startY + Math.round((isActive ? 10 : 4) * s));
+    ctx.restore();
+
+    ctx.fillStyle = isActive
+      ? isDark
+        ? '#f6efe2'
+        : '#1f1c18'
+      : isDark
+        ? 'rgba(180, 174, 166, 0.72)'
+        : 'rgba(87, 83, 78, 0.72)';
+
+    lines.forEach((line, li) => {
+      ctx.fillText(line, numGap, startY + li * lineHeight);
+    });
+
+    if (isActive) {
+      const progress = cueKaraokeProgress(cue, currentTime);
+      if (progress > 0) {
+        const totalChars = lines.reduce((n, l) => n + [...l].length, 0);
+        let remaining = progress * totalChars;
+        ctx.fillStyle = accentColor;
+        lines.forEach((line, li) => {
+          if (remaining <= 0) return;
+          const chars = [...line];
+          const lineY = startY + li * lineHeight;
+          if (remaining >= chars.length) {
+            ctx.fillText(line, numGap, lineY);
+          } else {
+            const fullCount = Math.floor(remaining);
+            const frac = remaining - fullCount;
+            const prevW =
+              fullCount > 0 ? ctx.measureText(chars.slice(0, fullCount).join('')).width : 0;
+            const nextW = ctx.measureText(chars.slice(0, fullCount + 1).join('')).width;
+            const clipW = prevW + (nextW - prevW) * frac;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(numGap, lineY - Math.round(6 * s), clipW, lineHeight + Math.round(12 * s));
+            ctx.clip();
+            ctx.fillText(line, numGap, lineY);
+            ctx.restore();
+          }
+          remaining -= chars.length;
+        });
+      }
+
+      const metaY = startY + blockH + Math.round(18 * s);
+      ctx.font = `500 ${Math.round(16 * s)}px "Plus Jakarta Sans", "Noto Sans SC", sans-serif`;
+      ctx.fillStyle = accentColor;
+      ctx.fillText(cue.chapter, numGap, metaY);
+      const w1 = ctx.measureText(cue.chapter).width;
+
+      ctx.fillStyle = isDark ? 'rgba(168, 162, 158, 0.82)' : 'rgba(120, 113, 108, 0.82)';
+      const rest = `  ·  ${cue.keyIdea}  ·  ${formatTimecode(cue.startTime)} – ${formatTimecode(cue.endTime)}`;
+      ctx.fillText(rest, numGap + w1, metaY);
+    }
+
+    ctx.restore();
+  }
+
+  ctx.restore(); // end orbital clip
+
+  // 4. Minimal bottom audio progress bar + timecodes
+  const barY = height - Math.round(48 * s);
+  const barW = width - padX * 2;
+  const totalSec = Math.max(1, meta?.totalDuration ?? 195);
+  const ratio = Math.max(0, Math.min(1, currentTime / totalSec));
+
+  ctx.fillStyle = isDark ? 'rgba(245, 236, 220, 0.14)' : 'rgba(42, 36, 28, 0.14)';
+  ctx.fillRect(padX, barY, barW, Math.max(2, 2.5 * s));
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(padX, barY, barW * ratio, Math.max(2, 2.5 * s));
+
+  ctx.font = `500 ${Math.round(14 * s)}px "IBM Plex Mono", monospace`;
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = isDark ? 'rgba(180, 174, 166, 0.72)' : 'rgba(87, 83, 78, 0.72)';
+  ctx.fillText(formatTimecode(currentTime), padX, barY + Math.round(10 * s));
+  const totalLabel = formatTimecode(totalSec);
+  const tw = ctx.measureText(totalLabel).width;
+  ctx.fillText(totalLabel, width - padX - tw, barY + Math.round(10 * s));
+
+  ctx.restore();
+}
+
+const NO_LINE_START_PUNCT = new Set([
+  '》', '」', '』', '）', '】', '〉', '、', '，', '。', '！', '？', '；', '：', '”', '’',
+  '.', ',', '!', '?', ';', ':', ')', ']', '}',
+]);
+
 function wrapCjkText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   let current = '';
   for (const ch of text) {
     const test = current + ch;
     if (ctx.measureText(test).width > maxWidth && current.length > 0) {
-      lines.push(current);
-      current = ch;
+      if (NO_LINE_START_PUNCT.has(ch) && current.length > 1) {
+        // Pull the last character down together with the closing punctuation
+        const chars = [...current];
+        const pulled = chars.pop()!;
+        lines.push(chars.join(''));
+        current = pulled + ch;
+      } else {
+        lines.push(current);
+        current = ch;
+      }
     } else {
       current = test;
     }
   }
   if (current) lines.push(current);
   // Balance widow single punctuation/character lines
-  if (lines.length >= 2 && lines[lines.length - 1].length <= 2) {
-    const prev = lines[lines.length - 2];
+  if (lines.length >= 2 && [...lines[lines.length - 1]].length <= 2) {
+    const prev = [...lines[lines.length - 2]];
     if (prev.length > 4) {
-      lines[lines.length - 2] = prev.slice(0, -2);
-      lines[lines.length - 1] = prev.slice(-2) + lines[lines.length - 1];
+      lines[lines.length - 2] = prev.slice(0, -2).join('');
+      lines[lines.length - 1] = prev.slice(-2).join('') + lines[lines.length - 1];
     }
   }
   return lines;
@@ -390,7 +712,12 @@ export class OrbitOverlayStepper {
       this.listeningFade,
       state.accentColor,
       state.isDark,
-      state.isPlaying
+      state.isPlaying,
+      {
+        bookTitle: state.bookTitle,
+        bookAuthor: state.bookAuthor,
+        totalDuration: state.totalDuration,
+      }
     );
   }
 }

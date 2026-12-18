@@ -43,9 +43,9 @@ export function computeSafeSleeveRotation(
 }
 
 export function evaluateIntroStep(elapsedSec: number): IntroStep {
-  if (elapsedSec < 0.65) return 'overview';
-  if (elapsedSec < 1.5) return 'hover-sweep';
-  if (elapsedSec < 2.8) return 'select-pull';
+  if (elapsedSec < 0.35) return 'overview';
+  if (elapsedSec < 2.05) return 'hover-sweep';
+  if (elapsedSec < 2.85) return 'select-pull';
   if (elapsedSec < 4.55) return 'drag-to-turntable';
   if (elapsedSec < INTRO_TOTAL_DURATION_SEC) return 'camera-push-in';
   return 'listening';
@@ -156,10 +156,10 @@ export function computeListeningCameraPose(aspect: number): CameraPose {
     };
   }
 
-  const target: [number, number, number] = [tx - 0.01, ty - 0.14, tz + 0.15];
+  const target: [number, number, number] = [tx - 0.01, ty - 0.17, tz + 0.16];
   const yaw = -0.05;
   const pitch = 0.96;
-  const dist = Math.max(2.12, Math.min(2.75, 1.58 / safeAspect));
+  const dist = Math.max(2.26, Math.min(2.85, 1.68 / safeAspect));
   const dx = -Math.sin(yaw) * Math.cos(pitch);
   const dy = Math.sin(pitch);
   const dz = Math.cos(yaw) * Math.cos(pitch);
