@@ -1,9 +1,18 @@
 @import "tailwindcss";
+
+@font-face {
+  font-family: "LXGW WenKai Screen";
+  src: url("/fonts/LXGWWenKaiScreen.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --font-serif: "Noto Serif SC", "Cormorant Garamond", Georgia, serif;
+    --font-serif: "LXGW WenKai Screen", "Noto Serif CJK SC", "Noto Serif SC", "Cormorant Garamond", Georgia, serif;
     --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   }

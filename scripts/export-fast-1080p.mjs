@@ -32,6 +32,18 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const BOOKS_META = {
+  'atomic-habits': {
+    audio: 'public/audio/atomic-habits.mp3',
+    cuesJson: 'src/data/atomicCues.json',
+  },
+  'xiaozhen-youmin': {
+    audio: 'public/audio/xiaozhen-youmin.mp3',
+    cuesJson: 'src/data/youminCues.json',
+  },
+  sapiens: {
+    audio: 'public/audio/sapiens.mp3',
+    cuesJson: 'src/data/sapiensCues.json',
+  },
   'courage-to-be-disliked': {
     audio: 'public/audio/courage-to-be-disliked-v2.mp3',
     cuesJson: 'src/data/courageCues-v2.json',
@@ -62,7 +74,7 @@ const MIME_TYPES = {
 
 function parseArgs(argv) {
   const opts = {
-    book: 'courage-to-be-disliked',
+    book: 'atomic-habits',
     fps: 30,
     bgm: 1.0,
     out: '',
@@ -488,6 +500,12 @@ async function main() {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => typeof window.__runFastExport === 'function', {
       timeout: 30000,
+    });
+    await page.evaluate(async () => {
+      try {
+        await document.fonts.load('500 44px "LXGW WenKai Screen"');
+        await document.fonts.ready;
+      } catch {}
     });
 
     const summary = await page.evaluate(

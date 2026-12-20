@@ -1,8 +1,68 @@
 import richDadData from './richDadCues.json';
 import courageData from './courageCues-v2.json';
+import sapiensData from './sapiensCues.json';
+import youminData from './youminCues.json';
+import atomicData from './atomicCues.json';
 import type { BgmTrack, BookRecord } from '../types/books';
 
 export const BOOK_RECORDS: BookRecord[] = [
+  {
+    id: 'atomic-habits',
+    title: '原子习惯',
+    subtitle: 'Atomic Habits · 每天只进步 1%，一年下来是 37 倍',
+    author: '詹姆斯·克利尔',
+    year: '2018',
+    catalogNo: 'SIDE A · LP-EP07',
+    coverImage: '/covers/atomic-habits.jpg',
+    spineColor: '#e7e1d4',
+    accentColor: '#c89b52',
+    labelBg: '#2b2d30',
+    labelText: '#f6f1e6',
+    summary:
+      '讲清普通人如何靠微小改变翻盘：每天进步 1% 一年复利约 37 倍，坚持不下来不是意志力问题而是方法问题，拆解四步习惯闭环与习惯叠加、两分钟规则、环境设计三个立刻上手的动作。',
+    audioUrl: '/audio/atomic-habits.mp3',
+    totalDuration: atomicData.totalDuration,
+    isFeaturedTts: true,
+    cues: atomicData.cues,
+  },
+  {
+    id: 'xiaozhen-youmin',
+    title: '小镇悠民',
+    subtitle: '岭南田园散文集 · 给发烧的岁月降降温',
+    author: '温世豪',
+    year: '2023',
+    catalogNo: 'SIDE A · LP-EP06',
+    coverImage: '/covers/xiaozhen-youmin.jpg',
+    spineColor: '#ede6d6',
+    accentColor: '#c9b37e',
+    labelBg: '#2b4738',
+    labelText: '#f5efe4',
+    summary:
+      '广东阳江农夫作家温世豪的岭南田园散文集：写鸭脚木、城市百菜园、老街烟火与普通人的善意，在催促奔跑的时代里，陪你给发烧的岁月降降温。',
+    audioUrl: '/audio/xiaozhen-youmin.mp3',
+    totalDuration: youminData.totalDuration,
+    isFeaturedTts: true,
+    cues: youminData.cues,
+  },
+  {
+    id: 'sapiens',
+    title: '人类简史',
+    subtitle: 'Sapiens: A Brief History of Humankind · 从动物到上帝',
+    author: '尤瓦尔·赫拉利',
+    year: '2011',
+    catalogNo: 'SIDE A · LP-EP05',
+    coverImage: '/covers/sapiens.jpg',
+    spineColor: '#e8e2d6',
+    accentColor: '#e2c48c',
+    labelBg: '#8c3b2b',
+    labelText: '#f7efe1',
+    summary:
+      '从十万年尺度重写人类文明：认知革命靠讲故事统治世界，农业革命是史上最大骗局，金钱、帝国与宗教将孤岛拼成地球村，科学革命以承认无知引爆五百年狂飙。',
+    audioUrl: '/audio/sapiens.mp3',
+    totalDuration: sapiensData.totalDuration,
+    isFeaturedTts: true,
+    cues: sapiensData.cues,
+  },
   {
     id: 'courage-to-be-disliked',
     title: '被讨厌的勇气',
@@ -350,10 +410,8 @@ export interface CompanionCoverMeta {
 export const COMPANION_BOOK_COVERS: CompanionCoverMeta[] = [
   { title: '人性的弱点 How to Win Friends and Influence People', author: '戴尔·卡耐基 Dale Carnegie', coverImage: '/covers/how-to-win-friends.jpg', spineColor: '#a31621', labelBg: '#7d1019', accentColor: '#f2c14e' },
   { title: '明朝那些事儿', author: '当年明月', coverImage: '/covers/ming-dynasty.jpg', spineColor: '#e8e0cc', labelBg: '#3a3428', accentColor: '#b03a2e' },
-  { title: '原子习惯 Atomic Habits', author: 'James Clear', coverImage: '/covers/atomic-habits.jpg', spineColor: '#e7e1d4', labelBg: '#2b2d30', accentColor: '#c89b52' },
   { title: '金钱心理学 The Psychology of Money', author: 'Morgan Housel', coverImage: '/covers/psychology-of-money.jpg', spineColor: '#ebe7de', labelBg: '#264336', accentColor: '#c9a353' },
   { title: '从0到1 Zero to One', author: 'Peter Thiel', coverImage: '/covers/zero-to-one.jpg', spineColor: '#1b395c', labelBg: '#1b395c', accentColor: '#e5e0d5' },
-  { title: '人类简史 Sapiens', author: 'Yuval Noah Harari', coverImage: '/covers/sapiens.jpg', spineColor: '#e8e2d6', labelBg: '#8c3b2b', accentColor: '#e2c48c' },
   { title: '深度工作 Deep Work', author: 'Cal Newport', coverImage: '/covers/deep-work.jpg', spineColor: '#eae4d7', labelBg: '#1d364d', accentColor: '#d49a4a' },
   { title: '设计心理学 The Design of Everyday Things', author: 'Don Norman', coverImage: '/covers/design-everyday-things.jpg', spineColor: '#1f2326', labelBg: '#274659', accentColor: '#e2b15b' },
   { title: '鞋狗 Shoe Dog', author: 'Phil Knight', coverImage: '/covers/shoe-dog.jpg', spineColor: '#252422', labelBg: '#9a3628', accentColor: '#e7dfd0' },

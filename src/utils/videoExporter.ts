@@ -278,7 +278,7 @@ export function drawOrbitListToCanvas(
     // Wrapped Chinese subtitle line
     const fontSize = isActive ? 34 : 22;
     const lineHeight = isActive ? 46 : 30;
-    ctx.font = `${isActive ? 600 : 500} ${fontSize}px "Noto Serif SC", Georgia, serif`;
+    ctx.font = `${isActive ? 600 : 500} ${fontSize}px "LXGW WenKai Screen", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif`;
     ctx.fillStyle = isActive
       ? isDark
         ? '#f6efe2'
@@ -398,7 +398,7 @@ function drawPortraitOrbitListToCanvas(
     const rightLabel = meta.bookAuthor
       ? `《${meta.bookTitle}》 · ${meta.bookAuthor}`
       : `《${meta.bookTitle}》`;
-    ctx.font = `500 ${Math.round(17 * s)}px "Noto Serif SC", Georgia, serif`;
+    ctx.font = `500 ${Math.round(17 * s)}px "LXGW WenKai Screen", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif`;
     ctx.fillStyle = isDark ? 'rgba(246, 239, 226, 0.84)' : 'rgba(31, 28, 24, 0.84)';
     const rw = ctx.measureText(rightLabel).width;
     ctx.fillText(rightLabel, width - padX - rw, headerY);
@@ -531,7 +531,7 @@ function drawPortraitOrbitListToCanvas(
 
     const fontSize = Math.round((isActive ? 33 : 21) * s);
     const lineHeight = Math.round((isActive ? 52 : 33) * s);
-    ctx.font = `${isActive ? 600 : 500} ${fontSize}px "Noto Serif SC", Georgia, serif`;
+    ctx.font = `${isActive ? 600 : 500} ${fontSize}px "LXGW WenKai Screen", "Noto Serif CJK SC", "Noto Serif SC", Georgia, serif`;
 
     const lines = wrapCjkText(ctx, cue.text, maxTextW - numGap);
     const blockH = lines.length * lineHeight;
